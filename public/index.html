@@ -2,7 +2,7 @@
 <html lang="zh">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>马来西亚麻将 · 四人联机</title>
 <meta name="claude:search" content="一款四人在线麻将网页游戏，按家乡规则计分：含花牌、幺鸡、杠分、诈胡和满台四台的积分结算。玩家可以开房间、用房间号邀请朋友入座，空位由电脑补上，也可以单机对战三个电脑练习。界面是绿色牌桌和象牙色牌面，类似棋牌室的麻将桌。">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Crect x=%2218%22 y=%228%22 width=%2264%22 height=%2284%22 rx=%2210%22 fill=%22%23fbf6e8%22 stroke=%22%231c8a55%22 stroke-width=%226%22/%3E%3Ctext x=%2250%22 y=%2266%22 font-size=%2246%22 text-anchor=%22middle%22 fill=%22%23c3261c%22%3E%E4%B8%AD%3C/text%3E%3C/svg%3E">
@@ -102,7 +102,7 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
 </section>
 
 <style>
-#game{position:fixed;inset:0;z-index:3;overflow:hidden;background:linear-gradient(#7fd3f0 0,#bfeaf7 34%,#3fb6c9 34.2%,#1f8fa6 48%,#f3dfb0 48.2%,#e9cf98 100%);font-size:14px}
+#game{position:fixed;inset:0 env(safe-area-inset-right) 0 env(safe-area-inset-left);z-index:3;overflow:hidden;background:linear-gradient(#7fd3f0 0,#bfeaf7 34%,#3fb6c9 34.2%,#1f8fa6 48%,#f3dfb0 48.2%,#e9cf98 100%);font-size:14px}
 #game .scene{position:absolute;inset:0;width:100%;height:100%}
 .hud{position:absolute;top:10px;display:flex;gap:10px;z-index:6}.hud.l{left:12px}.hud.r{right:12px}
 .ico{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:min(58px,12vh);height:min(58px,12vh);min-height:0;padding:0;border-radius:14px;background:rgba(14,52,64,.55);color:#fff;font-size:12px;font-weight:700;border:2px solid rgba(255,255,255,.55)}
@@ -334,7 +334,7 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
 
 /* 在线语音 */
 #gMic.on{background:#1f9d55;color:#fff;border-color:#7dffb0}.ico.busy{opacity:.6}
-#lbMic{display:inline-flex;align-items:center;gap:6px}#lbMic svg{width:18px;height:18px}#lbMic.on{background:#1f9d55;color:#fff;border-color:#1f9d55}
+#lbMic[hidden],#gMic[hidden]{display:none!important}#lbMic{display:inline-flex;align-items:center;gap:6px}#lbMic svg{width:18px;height:18px}#lbMic.on{background:#1f9d55;color:#fff;border-color:#1f9d55}
 .mic{display:inline-flex;width:14px;height:14px;color:#5dff8f;flex:none;vertical-align:middle;margin:0 2px}.mic svg{width:100%;height:100%;filter:none}
 .av.talk>svg{filter:drop-shadow(0 0 6px #5dff8f) drop-shadow(0 0 14px #2bd46a)}
 .av.talk .plate,#mybar.talk{box-shadow:0 0 0 2px #5dff8f,0 0 12px #2bd46a}
@@ -371,6 +371,39 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
 .pkt-who{font-size:12px;max-width:92%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#555}
 @keyframes pkflip{0%{transform:rotateY(90deg)}100%{transform:none}}
 @media (prefers-reduced-motion:reduce){.pkd.roll .die,.pkt-f.nf,.pkroll,.pkt-b.can{animation:none}}
+
+/* 手机横屏 / 微信内置浏览器：大厅、抓位子更紧凑，一屏看完 */
+body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
+.seat .off{font-size:13px;font-weight:400;color:#ffb3a8;margin-left:4px}
+@media (orientation:landscape) and (max-height:520px){
+ .top{padding:6px 14px}.top h1{font-size:17px}
+ #lobby,#pick{padding:10px 16px 16px;max-width:980px}
+ #lobby h2,#pick h2{font-size:22px;margin:0}
+ #lobby>p:first-of-type{font-size:13px;margin:2px 0 6px}
+ .bigcode{font-size:34px;letter-spacing:.14em}
+ .seats{grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:8px!important;margin:8px 0!important}
+ .seat{padding:8px 10px;gap:6px;flex-direction:column;align-items:flex-start;border-radius:10px}
+ .seat .w{font-size:24px;width:auto}.seat .nm{font-size:14px}.seat button{padding:6px 12px;font-size:13px}
+ #lbMsg{margin:4px 0}
+ .pkmsg{font-size:14px;margin:4px 0}.pkp{gap:8px;margin:8px 0}.pkc{padding:8px 6px;gap:4px}.pkd{min-height:34px}.pkd .die{width:30px;height:30px;padding:4px}
+ .pkw{font-size:20px}.pkroll{padding:8px 28px;font-size:17px}.pkts{margin-top:8px}
+ .pkt-b,.pkt-f{width:52px;height:70px}.pkt-z{font-size:28px}
+ #lobby>p:first-of-type{display:none}
+ #lobby h2,#pick h2{display:inline-block;margin-right:12px}.pkmsg{display:inline}
+ .pkp{margin:6px 0}.pkc{padding:5px 6px;gap:2px}.pkn{font-size:13px}.pkd{min-height:28px}.pkd .die{width:26px;height:26px;padding:3px;gap:1px}.pks{font-size:12px}.pks b{font-size:15px}.pkw{font-size:16px;padding:0 8px}
+ .pkt-b,.pkt-f{width:42px;height:56px;border-radius:7px}.pkt-z{font-size:22px}.pkt-who{display:none}.pkts{margin-top:4px}.pkrow{margin:0}
+ .seat{padding:6px 10px;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:8px;row-gap:4px}.seat button{grid-column:1/-1;justify-self:start}.seats{margin:6px 0!important}
+ .bigcode{font-size:28px}#lbMsg{margin:2px 0 0;font-size:12px}
+ #home{padding:12px 16px 24px}.hero{min-height:0;gap:16px}.hero h2{font-size:30px}.hero p{font-size:14px}
+}
+
+@media (orientation:portrait) and (max-width:600px){
+ #lobby{padding:14px 14px 20px}#lobby h2{font-size:26px;margin:0}#lobby>p:first-of-type{font-size:13px;margin:4px 0}
+ .bigcode{font-size:36px}.seats{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;margin:10px 0!important}
+ .seat{padding:10px;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:8px;row-gap:6px}.seat .w{font-size:26px;width:auto}.seat .nm{font-size:15px}
+ .seat button{grid-column:1/-1;justify-self:stretch;padding:7px 10px;font-size:14px}
+ #pick{padding:14px 14px 20px}#pick h2{font-size:26px;margin:0}
+}
 </style>
 <section id="game" class="hide" style="--hh:min(calc((100vw - 24px)/15.3*1.34),94px,14.74vh)">
  <svg class="scene" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
@@ -678,7 +711,7 @@ const CHAT=['快一点啦！','会不会打牌哦？','放枪！','又是你放�
 function toast(m){let t=$('toast');if(!t){t=document.createElement('div');t.id='toast';t.style.cssText='position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1b2a20;color:#fff;padding:10px 18px;border-radius:10px;z-index:9;font-size:15px;box-shadow:0 4px 18px rgba(0,0,0,.4)';document.body.appendChild(t)}t.textContent=m;t.hidden=false;clearTimeout(t._h);t._h=setTimeout(()=>t.hidden=true,2600)}
 function show(v){view=v;for(const k of['home','lobby','pick','game'])$(k).classList.toggle('hide',k!==v);$('rules').classList.toggle('hide',v!=='home');document.body.classList.remove('showrules');$('btnHome').hidden=v==='home';$('hdCode').textContent=v==='home'?'':local?'单机练习':'房间 '+code;if(v!=='game')$('ov').classList.add('hide')}
 $('fan').innerHTML=['z1','m1','p5','z5','s1','f1','g2','z6','z7'].map(t=>tile(t)).join('');
-function seatName(st,s){const x=st.seats[s];if(!x)return'空位';const t='';if(x.uid===myId())return'你'+t;if(!x.uid)return'电脑'+'甲乙丙丁'[x.n!=null?x.n:s];return(names[x.uid]||'玩家')+(x.dc?'（离线）':t)}
+function seatName(st,s){const x=st.seats[s];if(!x)return'空位';const t='';if(x.uid===myId())return'你'+t;if(!x.uid)return'电脑'+'甲乙丙丁'[x.n!=null?x.n:s];return(names[x.uid]||'玩家')+(x.dc||online[x.uid]===false?'（离线）':t)}
 function fetchNames(st){}
 
 /* ---------- 联机（连服务器） ---------- */
@@ -696,7 +729,7 @@ function connect(){const url=(location.protocol==='https:'?'wss://':'ws://')+loc
   if(wantJoin){const c=wantJoin;wantJoin=null;wsend({t:'join',code:c})}};
  ws.onclose=()=>{wsOK=false;$('net').textContent='连线中断，重连中…';setTimeout(connect,1500)};
  ws.onmessage=ev=>{let m;try{m=JSON.parse(ev.data)}catch(e){return}
-  if(m.t==='hi'){skew=m.now-Date.now()}
+  if(m.t==='hi'){skew=m.now-Date.now();if(!m.room&&code&&!local&&!wantJoin)wsend({t:'join',code})}
   else if(m.t==='room'){if(local)return;if(typeof m.now==='number')skew=m.now-Date.now();if(code!==m.code){primed=false;code=m.code;try{history.replaceState(null,'','#'+code)}catch(e){}}
    roomOwner=m.owner;meV=m.me||null;myGen=m.gen|0;voiceList=m.voice||[];names=m.names||{};online=m.online||{};roomSt=m.st;render();vSync()}
   else if(m.t==='rtc'){vSignal(m)}
@@ -757,6 +790,8 @@ setInterval(()=>{if(local||!code)return;const talk=new Set(),mt=V.mic&&vLevel(V.
  for(let r=0;r<4;r++){const s=(ms+r)%4,x=st.seats[s],el=r===0?$('mybar'):$('a'+r);if(el)el.classList.toggle('talk',!!(x&&x.uid&&talk.has(x.uid)))}
  document.querySelectorAll('#seats .seat').forEach((el,i)=>{const x=st.seats[i];el.classList.toggle('talk',!!(x&&x.uid&&talk.has(x.uid)))})},160);
 document.addEventListener('pointerdown',vUnlock,true);
+/* 关掉页面时通知服务器（切到后台不算） */
+addEventListener('pagehide',e=>{if(!e.persisted&&code&&!local&&ws&&ws.readyState===1)try{ws.send(JSON.stringify({t:'bye'}))}catch(_){}});
 
 
 /* ---------- 抓位子画面 ---------- */
