@@ -59,7 +59,7 @@ function attach(room,ws){const pid=ws.pid;
 function detach(ws,leaving){const code=ws.code,room=code&&rooms.get(code);ws.code=null;if(!room)return;
   const pid=ws.pid,m=room.members.get(pid);if(!m||m.ws!==ws&&!leaving)return;
   const s=seatOf(room,pid),st=room.st;
-  m.mic=false;
+  m.mic=false;m.off=Date.now();
   if(leaving){if(st.phase==='lobby'){if(s>=0)st.seats[s]=null;room.members.delete(pid);pidRoom.delete(pid)}else{m.ws=null;if(s>=0)st.seats[s].dc=true}}
   else{m.ws=null;if(s>=0&&st.phase!=='lobby')st.seats[s].dc=true}
   if(room.owner===pid){for(const [p2,m2] of room.members)if(m2.ws&&p2!==pid){room.owner=p2;break}}
@@ -79,13 +79,15 @@ wss.on('connection',ws=>{
     bucket=Math.min(30,bucket+(now-last)/100);last=now;if(--bucket<0)return;
     if(m.t==='mic'){const room=ws.code&&rooms.get(ws.code),me=room&&room.members.get(ws.pid);if(me&&me.ws===ws){me.mic=!!m.on;broadcast(room)}return}
     if(m.t==='hello'){if(typeof m.pid!=='string'||!/^[A-Za-z0-9]{8,40}$/.test(m.pid))return send(ws,{t:'err',m:'身份无效，请刷新页面'});
-      ws.pid=m.pid;ws.name=clean(m.name)||'玩家';send(ws,{t:'hi',now});
-      const code=pidRoom.get(ws.pid),room=code&&rooms.get(code);if(room)attach(room,ws);return}
+      ws.pid=m.pid;ws.name=clean(m.name)||'玩家';
+      const code=pidRoom.get(ws.pid),room=code&&rooms.get(code);send(ws,{t:'hi',now,room:room?code:null});if(room)attach(room,ws);return}
     if(!ws.pid)return;
     if(m.t==='name'){ws.name=clean(m.name)||'玩家';const room=ws.code&&rooms.get(ws.code);if(room){const mm=room.members.get(ws.pid);if(mm)mm.name=ws.name;broadcast(room)}return}
     if(m.t==='create'){const code=newCode();const room={code,owner:ws.pid,members:new Map(),st:E.newGame([{uid:ws.pid,ai:false},null,null,null]),endAt:0,touched:now};rooms.set(code,room);attach(room,ws);return}
     if(m.t==='join'){const code=String(m.code||'').toUpperCase().trim(),room=rooms.get(code);if(!room)return send(ws,{t:'err',m:'找不到房间 '+code});attach(room,ws);return}
     if(m.t==='leave'){detach(ws,true);return}
+    /* 关掉页面：在等人的房间里直接让出座位；牌局中照旧保留座位（掉线处理） */
+    if(m.t==='bye'){const room=ws.code&&rooms.get(ws.code);if(room&&room.st.phase==='lobby')detach(ws,true);return}
     if(m.t==='act'){const room=ws.code&&rooms.get(ws.code);if(!room)return;const a=m.a,st=room.st;
       if(!a||typeof a!=='object'||typeof a.type!=='string')return;if(a.seat!==undefined&&!Number.isInteger(a.seat))return;
       let ok=false;
@@ -102,8 +104,11 @@ setInterval(()=>{const now=Date.now();
     if(st.phase==='play'||st.phase==='pick'){let n=0;while(n<3&&E.hostTick(st,now))n++;if(n){room.touched=now;broadcast(room)}}
     if(st.phase==='end'){if(!room.endAt)room.endAt=now;else if(now-room.endAt>30000){E.lobbyStep(st,room.owner,true,{type:'next'},now);room.endAt=0;broadcast(room)}}
   }},250);
-/* 心跳与清理：30 分钟没人连线的房间会被删除 */
+/* 心跳与清理：30 分钟没人连线的房间会被删除；等人的房间里离线超过 3 分钟的人会被请出座位 */
 setInterval(()=>{const now=Date.now();
+  for(const room of rooms.values()){if(room.st.phase!=='lobby')continue;let ch=false;
+    for(const [pid,m] of [...room.members]){if(!m.ws&&m.off&&now-m.off>180000){const s=seatOf(room,pid);if(s>=0)room.st.seats[s]=null;room.members.delete(pid);if(pidRoom.get(pid)===room.code)pidRoom.delete(pid);ch=true}}
+    if(ch){if(!room.members.get(room.owner)){room.owner=null;for(const [p2,m2] of room.members)if(m2.ws){room.owner=p2;break}}broadcast(room)}}
   for(const ws of wss.clients){if(!ws.alive){ws.terminate();continue}ws.alive=false;try{ws.ping()}catch(e){}}
   for(const [code,room] of rooms){const any=[...room.members.values()].some(m=>m.ws);if(!any&&now-room.touched>30*60*1000){rooms.delete(code);for(const pid of room.members.keys())if(pidRoom.get(pid)===code)pidRoom.delete(pid)}}
 },20000);
