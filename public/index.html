@@ -80,7 +80,7 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
 .bigcode{font-family:"Noto Serif SC",serif;font-size:clamp(44px,9vw,72px);letter-spacing:.18em;color:var(--hi);font-weight:900}
 .seats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:22px 0}
 .seat{background:rgba(0,0,0,.25);border-radius:14px;padding:16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap;border:1px solid rgba(255,255,255,.12)}
-.seat .w{font-family:"Noto Serif SC",serif;font-size:34px;font-weight:900;width:44px;text-align:center}
+.seat .w{flex:none;font-family:"Noto Serif SC",serif;font-size:34px;font-weight:900;width:44px;text-align:center}
 .seat .nm{flex:1;font-weight:700;font-size:18px}
 .seat .nm.empty{color:var(--mute);font-weight:400}
 @media(max-width:560px){.seats{grid-template-columns:1fr}}
@@ -339,6 +339,8 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
 .av.talk>svg{filter:drop-shadow(0 0 6px #5dff8f) drop-shadow(0 0 14px #2bd46a)}
 .av.talk .plate,#mybar.talk{box-shadow:0 0 0 2px #5dff8f,0 0 12px #2bd46a}
 .seat.talk{box-shadow:0 0 0 2px #5dff8f}
+#gMic.talk,#lbMic.talk{box-shadow:0 0 0 3px #7dffb0,0 0 16px #2bd46a}
+.vst{font-size:11px;font-weight:400;color:#ffe9a8;margin-left:4px;white-space:nowrap}.vst.bad{color:#ff9b8f}
 @media (orientation:portrait) and (max-width:600px){.ico{width:40px;height:40px}.hud{gap:5px}.chatfab{right:192px;width:40px;height:40px}}
 
 /* 抓位子 */
@@ -710,8 +712,12 @@ function goHome(){primed=false;vOff();if(!local&&code)wsend({t:'leave'});isHost=
 const ICE={iceServers:[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']},{urls:'stun:stun.cloudflare.com:3478'}]};
 const V={mic:false,stream:null,pcs:new Map(),busy:false,lv:{},talk:new Set(),me:null};
 const MICSVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+/* Safari/iPhone 把远端声音接到分析器会让喇叭没声音，所以在这些浏览器不分析别人的音量 */
+const WK=(()=>{const u=navigator.userAgent||'';return /iPhone|iPad|iPod/.test(u)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)||(/Safari/.test(u)&&!/Chrome|Chromium|Edg|OPR|Firefox/.test(u))})();
 const vOK=()=>!!(window.RTCPeerConnection&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);
-function micI(x){if(!x||!x.uid||local)return'';const v=voiceList.find(y=>y.v===x.uid);return v&&v.mic?`<span class="mic">${MICSVG}</span>`:''}
+function micI(x){if(!x||!x.uid||local)return'';const v=voiceList.find(y=>y.v===x.uid);if(!v)return'';const P=V.pcs.get(x.uid),cs=P?P.pc.connectionState:'';
+ const bad=x.uid!==meV&&(v.mic||V.mic)?(cs==='failed'?'<span class="vst bad">语音连不上</span>':cs&&cs!=='connected'?'<span class="vst">语音连接中…</span>':''):'';
+ return(v.mic?`<span class="mic">${MICSVG}</span>`:'')+bad}
 function vTrack(){return V.stream&&V.mic?V.stream.getAudioTracks()[0]||null:null}
 function vDrop(vid){const P=V.pcs.get(vid);if(!P)return;V.pcs.delete(vid);try{P.pc.close()}catch(e){}if(P.audio){P.audio.srcObject=null;P.audio.remove()}delete V.lv[vid]}
 function vSend(vid,g,d){d.g=myGen;d.tg=g;wsend({t:'rtc',to:vid,d})}
@@ -719,8 +725,8 @@ function vMake(vid,g,init){const pc=new RTCPeerConnection(ICE);const P={vid,g,pc
  if(init){P.sender=pc.addTransceiver('audio',{direction:'sendrecv'}).sender;P.sender.replaceTrack(vTrack()).catch(()=>{})}
  pc.onicecandidate=e=>{if(e.candidate)vSend(vid,g,{k:'ice',c:e.candidate.toJSON()})};
  pc.ontrack=e=>{const ms=e.streams&&e.streams[0]||new MediaStream([e.track]);if(!P.audio){P.audio=document.createElement('audio');P.audio.autoplay=true;P.audio.setAttribute('playsinline','');P.audio.style.display='none';document.body.appendChild(P.audio)}
-  P.audio.srcObject=ms;P.audio.play().catch(()=>{});P.an=vAn(ms)};
- pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed'&&V.pcs.get(vid)===P){vDrop(vid);setTimeout(vSync,1500)}};
+  P.audio.srcObject=ms;P.audio.play().catch(()=>{if(!V.warned){V.warned=true;toast('点一下屏幕，才听得到别人的语音')}});P.an=WK?null:vAn(ms)};
+ pc.onconnectionstatechange=()=>{if(V.pcs.get(vid)!==P)return;render();if(pc.connectionState==='failed'){P.fails=(P.fails||0)+1;setTimeout(()=>{if(V.pcs.get(vid)===P){vDrop(vid);vSync()}},4000)}};
  if(init)(async()=>{try{await pc.setLocalDescription(await pc.createOffer());vSend(vid,g,{k:'sdp',s:{type:'offer',sdp:pc.localDescription.sdp}})}catch(e){}})();
  return P}
 function vSync(){if(local||!code||!meV||!vOK()){for(const k of[...V.pcs.keys()])vDrop(k);vUI();return}
@@ -745,7 +751,7 @@ async function vToggle(){if(local)return toast('单机练习没有语音');if(!v
 function vAn(ms){const c=ac();if(!c)return null;try{const src=c.createMediaStreamSource(ms),an=c.createAnalyser();an.fftSize=512;src.connect(an);return{an,buf:new Uint8Array(an.fftSize)}}catch(e){return null}}
 function vLevel(a){if(!a)return 0;a.an.getByteTimeDomainData(a.buf);let m=0;for(const b of a.buf){const x=Math.abs(b-128);if(x>m)m=x}return m}
 function vUI(){for(const id of['gMic','lbMic']){const b=$(id);if(!b)continue;b.hidden=local||!code;b.classList.toggle('on',V.mic);b.classList.toggle('busy',V.busy);const t=b.querySelector('span');if(t)t.textContent=V.busy?'开启中':V.mic?'闭麦':'开麦'}}
-setInterval(()=>{if(local||!code)return;const talk=new Set();if(V.mic&&vLevel(V.me)>14)talk.add(meV);
+setInterval(()=>{if(local||!code)return;const talk=new Set(),mt=V.mic&&vLevel(V.me)>14;if(mt)talk.add(meV);for(const id of['gMic','lbMic']){const b=$(id);if(b)b.classList.toggle('talk',mt)}
  for(const P of V.pcs.values()){const x=voiceList.find(y=>y.v===P.vid);if(x&&x.mic&&vLevel(P.an)>14)talk.add(P.vid)}
  const st=cur();if(!st||!st.seats)return;const ms=Math.max(0,mySeat());
  for(let r=0;r<4;r++){const s=(ms+r)%4,x=st.seats[s],el=r===0?$('mybar'):$('a'+r);if(el)el.classList.toggle('talk',!!(x&&x.uid&&talk.has(x.uid)))}
