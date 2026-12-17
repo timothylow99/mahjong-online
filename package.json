@@ -1,0 +1,9 @@
+{
+  "name": "mahjong-online",
+  "version": "1.0.0",
+  "description": "四人麻将联机（家乡规则）",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "ws": "^8.18.0" }
+}
