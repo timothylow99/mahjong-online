@@ -1,5 +1,5 @@
 /*ENGINE*/
-const CLAIM_MS=15000,TURN_MS=15000,INTRO_MS=7400,RESERVE=14,YJ='s1';
+const CLAIM_MS=15000,TURN_MS=20000,INTRO_MS=7400,RESERVE=14,YJ='s1';
 const NUM='一二三四五六七八九',ZN='东南西北中发白',FN='梅兰菊竹',GN='春夏秋冬';
 const TILE_RE=/^([mps][1-9]|z[1-7]|[fg][1-4])$/;
 const isBonus=t=>t[0]==='f'||t[0]==='g';
@@ -137,13 +137,34 @@ function aiTurn(st,s){const h=st.hands[s];if(canDeclareSelf(st,s)&&canWin(h,st.m
  let best=h.find(t=>canDiscard(st,s,t))||h[0],bv=1e9;for(const t of new Set(h)){if(!canDiscard(st,s,t))continue;const v=keepVal(h,t,st,s)+Math.random()*.2;if(v<bv){bv=v;best=t}}return{type:'discard',tile:best}}
 function aiClaim(st,s,o){const t=claimTile(st);if(o.win&&canWin(st.hands[s].concat(t),st.melds[s].length))return{type:'win'};if(st.stage==='rob')return{type:'pass'};
  if(o.kong)return{type:'kong'};if(o.pung&&(t[0]==='z'||t===YJ||Math.random()<.6))return{type:'pung'};if(o.chows&&Math.random()<.35)return{type:'chow',tiles:o.chows[0]};return{type:'pass'}}
-function hostTick(st,now){if(st.phase!=='play')return false;const seats=st.seats;
+function hostTick(st,now){if(st.phase==='pick')return pickTick(st,now);if(st.phase!=='play')return false;const seats=st.seats;
  if(st.stage==='claim'||st.stage==='rob'){for(const k of Object.keys(st.claims.opts)){if(!st.claims.resp[k]&&seats[k].ai&&now-st.ts>600){step(st,+k,aiClaim(st,+k,st.claims.opts[k]),now);return true}}
   if(now>st.deadline){for(const k of Object.keys(st.claims.opts))if(!st.claims.resp[k])st.claims.resp[k]={k:'pass'};(st.stage==='rob'?resolveRob:resolve)(st,now);return true}return false}
  const s=st.turn;if(seats[s].ai){if(now-st.ts>900){step(st,s,aiTurn(st,s),now);return true}return false}
  if(now>st.deadline-6000&&now<st.deadline&&st.taunt!==st.handNo+':'+st.nd.join()&&Math.random()<.5){st.taunt=st.handNo+':'+st.nd.join();const ais=[0,1,2,3].filter(x=>x!==s&&seats[x].ai&&!seats[x].uid);if(ais.length){st.chat={s:ais[Math.floor(Math.random()*ais.length)],i:Math.random()<.6?0:1,id:((st.chat&&st.chat.id)||0)+1};return true}}
  if(now>st.deadline){const h=st.hands[s],ok=sortT(h).filter(t=>canDiscard(st,s,t));step(st,s,{type:'discard',tile:st.drawn&&h.includes(st.drawn)&&canDiscard(st,s,st.drawn)?st.drawn:ok[ok.length-1]},now);return true}
  return false}
+/* ---------- 抓位子：每人掷骰子，点数大的先抽东南西北，抽到东的坐东做庄 ---------- */
+const PICK_MS=15000;const d6=()=>1+Math.floor(Math.random()*6);
+function startPick(st,now){Object.assign(st,{phase:'pick',scores:[0,0,0,0],dealer:0,wind:0,moves:0,handNo:0,result:null,chat:null,wall:null,hands:null,claims:null});
+ st.pick={stage:'roll',rolls:[[],[],[],[]],dice:[null,null,null,null],need:[0,1,2,3],cur:[false,false,false,false],round:1,tie:[],order:null,tiles:null,taken:[null,null,null,null],turn:0,ts:now,deadline:now+PICK_MS}}
+function cmpRolls(a,b){for(let i=0;i<Math.max(a.length,b.length);i++){const x=a[i]|0,y=b[i]|0;if(x!==y)return y-x}return 0}
+function pickRoll(st,s,now){const p=st.pick;if(!p||p.stage!=='roll'||!p.need.includes(s)||p.cur[s])return false;
+ const d=[d6(),d6()];p.dice[s]=d;p.rolls[s].push(d[0]+d[1]);p.cur[s]=true;
+ if(p.need.every(x=>p.cur[x])){const tied=[];for(const a of[0,1,2,3])if([0,1,2,3].some(b=>b!==a&&cmpRolls(p.rolls[a],p.rolls[b])===0))tied.push(a);
+  if(tied.length){p.need=tied;p.tie=tied;p.cur=[0,1,2,3].map(x=>!tied.includes(x));p.round++;p.ts=now;p.deadline=now+PICK_MS}
+  else{p.order=[0,1,2,3].sort((a,b)=>cmpRolls(p.rolls[a],p.rolls[b]));p.tie=[];p.need=[];const t=['z1','z2','z3','z4'];for(let i=3;i>0;i--){const j=Math.floor(Math.random()*(i+1));[t[i],t[j]]=[t[j],t[i]]}
+   p.tiles=t;p.stage='choose';p.turn=0;p.ts=now+1200;p.deadline=now+1200+PICK_MS}}
+ return true}
+function pickGrab(st,s,k,now){const p=st.pick;if(!p||p.stage!=='choose'||now<p.ts||p.order[p.turn]!==s||!(k>=0&&k<4)||p.taken[k]!==null)return false;
+ p.taken[k]=s;p.turn++;if(p.turn===3){const last=p.taken.indexOf(null);p.taken[last]=p.order[3];p.turn=4}
+ if(p.turn>=4){p.stage='done';p.ts=now;p.deadline=now+4500}else{p.ts=now;p.deadline=now+PICK_MS}return true}
+function pickTick(st,now){const p=st.pick,seats=st.seats;if(!p)return false;
+ if(p.stage==='roll'){for(const s of p.need)if(!p.cur[s]&&((seats[s].ai&&now-p.ts>700+s*450)||now>p.deadline))return pickRoll(st,s,now);return false}
+ if(p.stage==='choose'){if(now<p.ts)return false;const s=p.order[p.turn];if((seats[s].ai&&now-p.ts>1100)||now>p.deadline){const free=[0,1,2,3].filter(k=>p.taken[k]===null);return pickGrab(st,s,free[Math.floor(Math.random()*free.length)],now)}return false}
+ if(p.stage==='done'&&now>p.deadline){const ns=[null,null,null,null];for(let k=0;k<4;k++)ns[+p.tiles[k][1]-1]=seats[p.taken[k]];st.seats=ns;st.pick=null;startHand(st,now);return true}
+ return false}
+function pickView(p){if(!p||p.stage==='done'||!p.tiles)return p;return Object.assign({},p,{tiles:p.tiles.map((t,k)=>p.taken[k]!==null?t:'?')})}
 function newGame(seats){return{phase:'lobby',seats,scores:[0,0,0,0],dealer:0,wind:0,moves:0,handNo:0,seqs:{},log:[]}}
 function nextHand(st,now){const r=st.result,stay=!r||r.type!=='win'||r.winners.length===3||r.winners.some(w=>w.seat===st.dealer);
  if(!stay){st.dealer=(st.dealer+1)%4;st.moves=(st.moves||0)+1;if(st.moves%4===0)st.wind++}
@@ -152,13 +173,14 @@ function lobbyStep(st,uid,isHost,a,now){const seats=st.seats,mine=seats.findInde
  switch(a.type){
   case'sit':if(st.phase==='lobby'&&i>=0&&i<4&&!seats[i]&&mine<0){seats[i]={uid,ai:false};return true}return false;
   case'stand':if(st.phase==='lobby'&&mine>=0){seats[mine]=null;return true}return false;
-  case'addAI':if(isHost&&st.phase==='lobby'&&i>=0&&i<4&&!seats[i]){seats[i]={ai:true};return true}return false;
+  case'addAI':if(isHost&&st.phase==='lobby'&&i>=0&&i<4&&!seats[i]){seats[i]={ai:true,n:i};return true}return false;
   case'clear':if(isHost&&st.phase==='lobby'&&seats[i]&&seats[i].uid!==uid){seats[i]=null;return true}return false;
-  case'auto':{const s=isHost&&i>=0&&i<4?i:mine;if(s>=0&&seats[s]&&seats[s].uid&&(s===mine||isHost)){seats[s].ai=a.on!==undefined?!!a.on:!seats[s].ai;return true}return false}
-  case'start':if(isHost&&st.phase==='lobby'&&seats.every(Boolean)){startHand(st,now);return true}return false;
+  case'start':if(isHost&&st.phase==='lobby'&&seats.every(Boolean)){startPick(st,now);return true}return false;
+  case'roll':return st.phase==='pick'&&mine>=0&&pickRoll(st,mine,now);
+  case'grab':return st.phase==='pick'&&mine>=0&&Number.isInteger(a.k)&&pickGrab(st,mine,a.k,now);
   case'next':if(isHost&&st.phase==='end'){nextHand(st,now);return true}return false;
   case'chat':{const n=a.i;if(mine<0||!Number.isInteger(n)||n<0||n>9)return false;st.chatTs=st.chatTs||{};if(now-(st.chatTs[mine]||0)<1800)return false;st.chatTs[mine]=now;st.chat={s:mine,i:n,id:((st.chat&&st.chat.id)||0)+1};return true}
-  case'restart':if(isHost&&st.phase==='over'){Object.assign(st,{scores:[0,0,0,0],dealer:0,wind:0,moves:0,handNo:0});startHand(st,now);return true}return false}
+  case'restart':if(isHost&&st.phase==='over'){startPick(st,now);return true}return false}
  return false}
 /*END*/
-if(typeof module!=='undefined')module.exports={newGame,lobbyStep,step,hostTick,nextHand,startHand,canWin,scoreHand,settle,yjOwn,price,flowerKongs,nearWait};
+if(typeof module!=='undefined')module.exports={pickView,startPick,pickRoll,pickGrab,pickTick,newGame,lobbyStep,step,hostTick,nextHand,startHand,canWin,scoreHand,settle,yjOwn,price,flowerKongs,nearWait};

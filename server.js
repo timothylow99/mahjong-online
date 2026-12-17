@@ -18,8 +18,8 @@ const server=http.createServer((req,res)=>{
 const wss=new WebSocketServer({server,path:'/ws',maxPayload:16*1024});
 const rooms=new Map();      // code -> room
 const pidRoom=new Map();    // pid -> code
-const LOBBY=['sit','stand','addAI','clear','auto','start','next','restart','chat'];
-const clean=s=>String(s||'').replace(/[\u0000-\u001f<>]/g,'').trim().slice(0,12);
+const LOBBY=['sit','stand','addAI','clear','start','next','restart','chat','roll','grab'];
+const clean=s=>[...String(s||'').replace(/[\u0000-\u001f<>]/g,'').trim()].slice(0,10).join('');
 
 function newCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ';for(;;){let c='';for(let i=0;i<4;i++)c+=A[crypto.randomInt(A.length)];if(!rooms.has(c))return c}}
 function seatOf(room,pid){return room.st.seats.findIndex(x=>x&&x.uid===pid)}
@@ -33,28 +33,35 @@ function view(room,pid){
   if(st.claims){const c={opts:{},resp:{}};if(st.claims.rob)c.rob=st.claims.rob;if(me>=0){if(st.claims.opts[me])c.opts[me]=st.claims.opts[me];if(st.claims.resp[me])c.resp[me]=st.claims.resp[me]}v.claims=c}
   if(st.turn!==me&&!open)v.drawn=null;
   if(st.ban&&st.ban.seat!==me)v.ban=null;
+  if(st.pick)v.pick=E.pickView(st.pick);
   return v;
 }
 function send(ws,o){if(ws.readyState===1)ws.send(JSON.stringify(o))}
-function names(room){const n={};for(const [pid,m] of room.members)n[pid]=m.name;return n}
-function online(room){const o={};for(const [pid,m] of room.members)o[pid]=!!m.ws;return o}
-function broadcast(room){const nm=names(room),on=online(room),now=Date.now();
-  for(const [pid,m] of room.members)if(m.ws)send(m.ws,{t:'room',code:room.code,owner:room.owner,names:nm,online:on,now,st:view(room,pid)})}
+/* 对外只用公开编号 vid，不把玩家的私密身份 pid 发给别人 */
+const newVid=()=>crypto.randomBytes(6).toString('hex');
+function vidOf(room,pid){const m=pid&&room.members.get(pid);return m?m.vid:pid}
+function names(room){const n={};for(const m of room.members.values())n[m.vid]=m.name;return n}
+function online(room){const o={};for(const m of room.members.values())o[m.vid]=!!m.ws;return o}
+function voice(room){const v=[];for(const m of room.members.values())if(m.ws)v.push({v:m.vid,g:m.gen,mic:!!m.mic});return v}
+function broadcast(room){const nm=names(room),on=online(room),vc=voice(room),now=Date.now(),ow=vidOf(room,room.owner);
+  for(const [pid,m] of room.members)if(m.ws){const st=view(room,pid);if(st.seats)st.seats=st.seats.map(x=>x&&x.uid?Object.assign({},x,{uid:vidOf(room,x.uid)}):x);
+    send(m.ws,{t:'room',code:room.code,owner:ow,me:m.vid,gen:m.gen,names:nm,online:on,voice:vc,now,st})}}
 
 function attach(room,ws){const pid=ws.pid;
   const old=pidRoom.get(pid);if(old&&old!==room.code)detach(ws,true);
-  let m=room.members.get(pid);if(!m){m={name:ws.name||'玩家',ws:null};room.members.set(pid,m)}
+  let m=room.members.get(pid);if(!m){m={name:ws.name||'玩家',ws:null,vid:newVid(),gen:0,mic:false};room.members.set(pid,m)}
   if(m.ws&&m.ws!==ws){try{send(m.ws,{t:'kicked'});m.ws.close()}catch(e){}}
-  m.ws=ws;m.name=ws.name||m.name;pidRoom.set(pid,room.code);ws.code=room.code;
-  const s=seatOf(room,pid);if(s>=0&&room.st.seats[s].dc){room.st.seats[s].dc=false;room.st.seats[s].ai=false}
+  m.ws=ws;m.gen++;m.mic=false;m.name=ws.name||m.name;pidRoom.set(pid,room.code);ws.code=room.code;
+  const s=seatOf(room,pid);if(s>=0&&room.st.seats[s].dc)room.st.seats[s].dc=false;
   if(!room.owner||!room.members.get(room.owner))room.owner=pid;
   broadcast(room);
 }
 function detach(ws,leaving){const code=ws.code,room=code&&rooms.get(code);ws.code=null;if(!room)return;
   const pid=ws.pid,m=room.members.get(pid);if(!m||m.ws!==ws&&!leaving)return;
   const s=seatOf(room,pid),st=room.st;
-  if(leaving){if(st.phase==='lobby'){if(s>=0)st.seats[s]=null;room.members.delete(pid);pidRoom.delete(pid)}else{m.ws=null;if(s>=0&&!st.seats[s].ai){st.seats[s].ai=true;st.seats[s].dc=true}}}
-  else{m.ws=null;if(s>=0&&st.phase!=='lobby'&&!st.seats[s].ai){st.seats[s].ai=true;st.seats[s].dc=true}}
+  m.mic=false;
+  if(leaving){if(st.phase==='lobby'){if(s>=0)st.seats[s]=null;room.members.delete(pid);pidRoom.delete(pid)}else{m.ws=null;if(s>=0)st.seats[s].dc=true}}
+  else{m.ws=null;if(s>=0&&st.phase!=='lobby')st.seats[s].dc=true}
   if(room.owner===pid){for(const [p2,m2] of room.members)if(m2.ws&&p2!==pid){room.owner=p2;break}}
   broadcast(room);
 }
@@ -62,9 +69,15 @@ function detach(ws,leaving){const code=ws.code,room=code&&rooms.get(code);ws.cod
 wss.on('connection',ws=>{
   ws.pid=null;ws.name='玩家';ws.code=null;ws.alive=true;let bucket=30,last=Date.now();
   ws.on('pong',()=>ws.alive=true);
+  let rb=300,rl=Date.now();
   ws.on('message',raw=>{
-    const now=Date.now();bucket=Math.min(30,bucket+(now-last)/100);last=now;if(--bucket<0)return;
-    let m;try{m=JSON.parse(raw)}catch(e){return}if(!m||typeof m.t!=='string')return;
+    const now=Date.now();let m;try{m=JSON.parse(raw)}catch(e){return}if(!m||typeof m.t!=='string')return;
+    /* 语音连线信令：只转发给同房间的指定玩家 */
+    if(m.t==='rtc'){rb=Math.min(300,rb+(now-rl)/20);rl=now;if(--rb<0)return;
+      const room=ws.code&&rooms.get(ws.code),me=room&&room.members.get(ws.pid);if(!me||me.ws!==ws||typeof m.to!=='string'||!m.d||typeof m.d!=='object')return;
+      for(const t of room.members.values())if(t.vid===m.to&&t.ws&&t!==me){send(t.ws,{t:'rtc',from:me.vid,fg:me.gen,d:m.d});break}return}
+    bucket=Math.min(30,bucket+(now-last)/100);last=now;if(--bucket<0)return;
+    if(m.t==='mic'){const room=ws.code&&rooms.get(ws.code),me=room&&room.members.get(ws.pid);if(me&&me.ws===ws){me.mic=!!m.on;broadcast(room)}return}
     if(m.t==='hello'){if(typeof m.pid!=='string'||!/^[A-Za-z0-9]{8,40}$/.test(m.pid))return send(ws,{t:'err',m:'身份无效，请刷新页面'});
       ws.pid=m.pid;ws.name=clean(m.name)||'玩家';send(ws,{t:'hi',now});
       const code=pidRoom.get(ws.pid),room=code&&rooms.get(code);if(room)attach(room,ws);return}
@@ -85,8 +98,8 @@ wss.on('connection',ws=>{
 
 /* 计时、电脑玩家、自动下一局 */
 setInterval(()=>{const now=Date.now();
-  for(const room of rooms.values()){const st=room.st;
-    if(st.phase==='play'){let n=0;while(n<3&&E.hostTick(st,now))n++;if(n){room.touched=now;broadcast(room)}}
+  for(const room of rooms.values()){const st=room.st;if(![...room.members.values()].some(m=>m.ws))continue;
+    if(st.phase==='play'||st.phase==='pick'){let n=0;while(n<3&&E.hostTick(st,now))n++;if(n){room.touched=now;broadcast(room)}}
     if(st.phase==='end'){if(!room.endAt)room.endAt=now;else if(now-room.endAt>30000){E.lobbyStep(st,room.owner,true,{type:'next'},now);room.endAt=0;broadcast(room)}}
   }},250);
 /* 心跳与清理：30 分钟没人连线的房间会被删除 */
