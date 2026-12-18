@@ -728,7 +728,8 @@ function connect(){const url=(location.protocol==='https:'?'wss://':'ws://')+loc
  ws.onopen=()=>{wsOK=true;wsend({t:'hello',pid,name:myName});$('net').textContent='已连线';$('btnCreate').disabled=false;$('btnJoin').disabled=false;
   if(wantJoin){const c=wantJoin;wantJoin=null;wsend({t:'join',code:c})}};
  ws.onclose=()=>{wsOK=false;$('net').textContent='连线中断，重连中…';setTimeout(connect,1500)};
- ws.onmessage=ev=>{let m;try{m=JSON.parse(ev.data)}catch(e){return}
+ ws.binaryType='arraybuffer';
+ ws.onmessage=ev=>{if(ev.data instanceof ArrayBuffer)return rRecv(ev.data);let m;try{m=JSON.parse(ev.data)}catch(e){return}
   if(m.t==='hi'){skew=m.now-Date.now();if(!m.room&&code&&!local&&!wantJoin)wsend({t:'join',code})}
   else if(m.t==='room'){if(local)return;if(typeof m.now==='number')skew=m.now-Date.now();if(code!==m.code){primed=false;code=m.code;try{history.replaceState(null,'','#'+code)}catch(e){}}
    roomOwner=m.owner;meV=m.me||null;myGen=m.gen|0;voiceList=m.voice||[];names=m.names||{};online=m.online||{};roomSt=m.st;render();vSync()}
@@ -749,12 +750,12 @@ const MICSVG='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 const WK=(()=>{const u=navigator.userAgent||'';return /iPhone|iPad|iPod/.test(u)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)||(/Safari/.test(u)&&!/Chrome|Chromium|Edg|OPR|Firefox/.test(u))})();
 const vOK=()=>!!(window.RTCPeerConnection&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);
 function micI(x){if(!x||!x.uid||local)return'';const v=voiceList.find(y=>y.v===x.uid);if(!v)return'';const P=V.pcs.get(x.uid),cs=P?P.pc.connectionState:'';
- const bad=x.uid!==meV&&(v.mic||V.mic)?(cs==='failed'?'<span class="vst bad">语音连不上</span>':cs&&cs!=='connected'?'<span class="vst">语音连接中…</span>':''):'';
+ const bad='';
  return(v.mic?`<span class="mic">${MICSVG}</span>`:'')+bad}
 function vTrack(){return V.stream&&V.mic?V.stream.getAudioTracks()[0]||null:null}
 function vDrop(vid){const P=V.pcs.get(vid);if(!P)return;V.pcs.delete(vid);try{P.pc.close()}catch(e){}if(P.audio){P.audio.srcObject=null;P.audio.remove()}delete V.lv[vid]}
 function vSend(vid,g,d){d.g=myGen;d.tg=g;wsend({t:'rtc',to:vid,d})}
-function vMake(vid,g,init){const pc=new RTCPeerConnection(ICE);const P={vid,g,pc,sender:null,q:[],init,audio:null,an:null};V.pcs.set(vid,P);
+function vMake(vid,g,init){let fr=false;try{fr=localStorage.getItem('mj_relay')==='1'}catch(e){}const pc=new RTCPeerConnection(fr?{iceServers:[],iceTransportPolicy:'relay'}:ICE);const P={vid,g,pc,sender:null,q:[],init,audio:null,an:null};V.pcs.set(vid,P);
  if(init){P.sender=pc.addTransceiver('audio',{direction:'sendrecv'}).sender;P.sender.replaceTrack(vTrack()).catch(()=>{})}
  pc.onicecandidate=e=>{if(e.candidate)vSend(vid,g,{k:'ice',c:e.candidate.toJSON()})};
  pc.ontrack=e=>{const ms=e.streams&&e.streams[0]||new MediaStream([e.track]);if(!P.audio){P.audio=document.createElement('audio');P.audio.autoplay=true;P.audio.setAttribute('playsinline','');P.audio.style.display='none';document.body.appendChild(P.audio)}
@@ -774,18 +775,41 @@ async function vSignal(m){if(local||!vOK())return;const d=m.d;if(!d||d.tg!==myGe
  if(!P||P.g!==m.fg)return;
  if(d.k==='sdp'&&d.s&&d.s.type==='answer'&&typeof d.s.sdp==='string'){try{if(P.pc.signalingState==='have-local-offer'){await P.pc.setRemoteDescription({type:'answer',sdp:d.s.sdp});for(const c of P.q.splice(0))P.pc.addIceCandidate(c).catch(()=>{})}}catch(e){}return}
  if(d.k==='ice'&&d.c&&typeof d.c==='object'){if(P.pc.remoteDescription)P.pc.addIceCandidate(d.c).catch(()=>{});else if(P.q.length<60)P.q.push(d.c)}}
-function vOff(){V.mic=false;V.busy=false;if(V.stream){V.stream.getTracks().forEach(t=>t.stop());V.stream=null}V.me=null;voiceList=[];for(const k of[...V.pcs.keys()])vDrop(k);vUI()}
+function vOff(){rStop();V.mic=false;V.busy=false;if(V.stream){V.stream.getTracks().forEach(t=>t.stop());V.stream=null}V.me=null;voiceList=[];for(const k of[...V.pcs.keys()])vDrop(k);vUI()}
+
+/* ---------- 语音转发：点对点连不上的两个人，改由服务器转送声音（16kHz，只在说话时才送） ---------- */
+const RSR=16000,R={proc:null,src:null,sink:null,hang:0,play:{},rx:{}};
+const MU=new Float32Array(256);for(let i=0;i<256;i++){const u=~i&255,sg=u&128,e=(u>>4)&7,m=u&15;let x=((m<<3)+132)<<e;x-=132;MU[i]=(sg?-x:x)/32768}
+function muEnc(f){let x=Math.max(-1,Math.min(1,f))*32767|0;const sg=x<0?128:0;if(x<0)x=-x;x=Math.min(x+132,32635);let e=7;for(let m=0x4000;!(x&m)&&e>0;m>>=1)e--;const mm=(x>>(e+3))&15;return ~(sg|(e<<4)|mm)&255}
+function vNeedRelay(){return voiceList.filter(x=>x.v!==meV).filter(x=>{const P=V.pcs.get(x.v);return!P||P.pc.connectionState!=='connected'}).map(x=>x.v)}
+function rStart(){if(R.proc||!V.stream)return;const c=ac();if(!c||!c.createScriptProcessor)return;
+ try{R.src=c.createMediaStreamSource(V.stream);R.proc=c.createScriptProcessor(2048,1,1);R.sink=c.createGain();R.sink.gain.value=0;R.src.connect(R.proc);R.proc.connect(R.sink);R.sink.connect(c.destination)}catch(e){rStop();return}
+ R.proc.onaudioprocess=e=>{if(!V.mic||!ws||ws.readyState!==1)return;const inp=e.inputBuffer.getChannelData(0);let q=0;for(let i=0;i<inp.length;i++)q+=inp[i]*inp[i];q=Math.sqrt(q/inp.length);
+  const now=performance.now();if(q>0.01)R.hang=now+500;if(now>R.hang)return;const to=vNeedRelay();if(!to.length)return;
+  const ratio=c.sampleRate/RSR,n=Math.floor(inp.length/ratio),o=1+6*to.length,out=new Uint8Array(o+n);out[0]=to.length;
+  to.forEach((v,i)=>{for(let k=0;k<6;k++)out[1+6*i+k]=parseInt(v.substr(k*2,2),16)});
+  for(let i=0;i<n;i++){const a=Math.floor(i*ratio),b=Math.max(a+1,Math.floor((i+1)*ratio));let t=0;for(let j=a;j<b&&j<inp.length;j++)t+=inp[j];out[o+i]=muEnc(t/(b-a))}
+  try{ws.send(out)}catch(_){}}}
+function rStop(){try{if(R.proc){R.proc.onaudioprocess=null;R.proc.disconnect()}if(R.src)R.src.disconnect();if(R.sink)R.sink.disconnect()}catch(e){}R.proc=R.src=R.sink=null}
+function rRecv(buf){const u=new Uint8Array(buf);if(u.length<16)return;let vid='';for(let k=0;k<6;k++)vid+=u[k].toString(16).padStart(2,'0');
+ const P=V.pcs.get(vid);if(P&&P.pc.connectionState==='connected')return;const c=ac();if(!c)return;
+ if(c.state!=='running'){if(!V.warned){V.warned=true;toast('点一下屏幕，才听得到别人的语音')}return}
+ const pcm=u.subarray(6),sr=c.sampleRate,ratio=sr/RSR,n=Math.floor(pcm.length*ratio),abuf=c.createBuffer(1,n,sr),d=abuf.getChannelData(0);let pk=0;
+ for(let i=0;i<n;i++){const x=i/ratio,j=Math.floor(x),f=x-j,a=MU[pcm[j]],b=MU[pcm[Math.min(pcm.length-1,j+1)]];const y=a+(b-a)*f;d[i]=y;if(y>pk)pk=y;else if(-y>pk)pk=-y}
+ const st=R.play[vid]||(R.play[vid]={t:0}),now=c.currentTime;if(st.t<now+0.02)st.t=now+0.12;if(st.t>now+0.7)return;
+ const src=c.createBufferSource();src.buffer=abuf;src.connect(c.destination);src.start(st.t);st.t+=abuf.duration;if(pk>0.05)R.rx[vid]=Date.now()}
 function vApply(){const t=vTrack();for(const P of V.pcs.values())if(P.sender)P.sender.replaceTrack(t).catch(()=>{})}
 function vUnlock(){for(const P of V.pcs.values())if(P.audio&&P.audio.paused&&P.audio.srcObject)P.audio.play().catch(()=>{})}
 async function vToggle(){if(local)return toast('单机练习没有语音');if(!vOK())return toast('这个浏览器不支持语音，请用 Chrome 或 Safari');if(V.busy)return;vUnlock();
- if(V.mic){V.mic=false;if(V.stream){V.stream.getTracks().forEach(t=>t.stop());V.stream=null}V.me=null;vApply();wsend({t:'mic',on:false});vUI();return}
- V.busy=true;vUI();try{V.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});V.mic=true;vApply();V.me=vAn(V.stream);wsend({t:'mic',on:true});toast('麦克风已打开，房间里的人都听得到你')}
+ if(V.mic){V.mic=false;rStop();if(V.stream){V.stream.getTracks().forEach(t=>t.stop());V.stream=null}V.me=null;vApply();wsend({t:'mic',on:false});vUI();return}
+ V.busy=true;vUI();try{V.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});V.mic=true;vApply();V.me=vAn(V.stream);rStart();wsend({t:'mic',on:true});toast('麦克风已打开，房间里的人都听得到你')}
  catch(e){toast(e&&(e.name==='NotAllowedError'||e.name==='SecurityError')?'麦克风被拒绝了：请在浏览器设置里允许这个网站使用麦克风':'打不开麦克风，请检查设备')}V.busy=false;vUI()}
 function vAn(ms){const c=ac();if(!c)return null;try{const src=c.createMediaStreamSource(ms),an=c.createAnalyser();an.fftSize=512;src.connect(an);return{an,buf:new Uint8Array(an.fftSize)}}catch(e){return null}}
 function vLevel(a){if(!a)return 0;a.an.getByteTimeDomainData(a.buf);let m=0;for(const b of a.buf){const x=Math.abs(b-128);if(x>m)m=x}return m}
 function vUI(){for(const id of['gMic','lbMic']){const b=$(id);if(!b)continue;b.hidden=local||!code;b.classList.toggle('on',V.mic);b.classList.toggle('busy',V.busy);const t=b.querySelector('span');if(t)t.textContent=V.busy?'开启中':V.mic?'闭麦':'开麦'}}
 setInterval(()=>{if(local||!code)return;const talk=new Set(),mt=V.mic&&vLevel(V.me)>14;if(mt)talk.add(meV);for(const id of['gMic','lbMic']){const b=$(id);if(b)b.classList.toggle('talk',mt)}
  for(const P of V.pcs.values()){const x=voiceList.find(y=>y.v===P.vid);if(x&&x.mic&&vLevel(P.an)>14)talk.add(P.vid)}
+ const nowT=Date.now();for(const k in R.rx)if(nowT-R.rx[k]<350)talk.add(k);
  const st=cur();if(!st||!st.seats)return;const ms=Math.max(0,mySeat());
  for(let r=0;r<4;r++){const s=(ms+r)%4,x=st.seats[s],el=r===0?$('mybar'):$('a'+r);if(el)el.classList.toggle('talk',!!(x&&x.uid&&talk.has(x.uid)))}
  document.querySelectorAll('#seats .seat').forEach((el,i)=>{const x=st.seats[i];el.classList.toggle('talk',!!(x&&x.uid&&talk.has(x.uid)))})},160);
