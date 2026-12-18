@@ -67,7 +67,7 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
  </div>
  <div class="acts">
   <div class="card"><h3>你的昵称</h3><p>朋友在牌桌上看到的名字。</p><input id="inName" maxlength="10" placeholder="例如：阿明" autocomplete="nickname"></div>
-  <div class="card"><h3>开房间</h3><p>你当房主，生成四位房间号，把邀请链接发给朋友。</p><input id="inPw" class="pwin" maxlength="12" autocomplete="off" placeholder="房间密码（可不填，不填谁都能进）"><button class="hot" id="btnCreate" disabled>创建房间</button></div>
+  <div class="card"><h3>开房间</h3><p>你当房主，生成四位房间号，把邀请链接发给朋友。</p><button class="hot" id="btnCreate" disabled>创建房间</button></div>
   <div class="card"><h3>加入房间</h3><p>输入朋友给你的房间号。</p><div class="row"><input id="inCode" maxlength="4" placeholder="房间号" autocomplete="off"><button id="btnJoin" disabled>加入</button></div></div>
   <div class="card"><h3>单机练习</h3><p>你对三个电脑，熟悉规则和计台，不需要联网。</p><button id="btnSolo">开始练习</button></div>
  </div>
@@ -94,7 +94,7 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
  <div class="row"><button class="hot" id="btnStart">开始游戏</button><button class="alt" id="btnFill">空位全部加电脑</button><button class="alt" id="btnStand">离座</button></div>
  <p class="net" id="lbMsg"></p>
 </section>
-<div id="pwDlg" class="pwdlg hide" role="dialog" aria-modal="true" aria-labelledby="pwT"><div class="pwbox"><h3 id="pwT">输入房间密码</h3><p id="pwMsg"></p><input id="inPwJoin" maxlength="12" autocomplete="off" placeholder="密码"><div class="row"><button class="alt" id="pwCancel">取消</button><button class="hot" id="pwOk">进入</button></div></div></div>
+<div id="pwDlg" class="pwdlg hide" role="dialog" aria-modal="true" aria-labelledby="pwT"><div class="pwbox"><h3 id="pwT">输入房间密码</h3><p id="pwMsg"></p><input id="inPwJoin" class="pin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••" aria-label="4 位数字密码"><div class="row"><button class="alt" id="pwCancel">取消</button><button class="hot" id="pwOk">进入</button></div><button class="pwnone" id="pwNone" hidden>不需要密码，直接创建</button></div></div>
 <section id="pick" class="hide">
  <h2>抓位子</h2>
  <p class="net pkmsg" id="pkMsg"></p>
@@ -412,7 +412,9 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
 .pwrow{align-items:center;margin:6px 0 2px;gap:8px}.pwrow input{flex:0 1 220px;width:auto;text-transform:none;letter-spacing:normal}.pwlab{font-size:14px;color:var(--mute)}.pwlab b{color:var(--hi);font-size:17px;letter-spacing:.05em}
 .pwdlg{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:16px}.pwdlg.hide{display:none}
 .pwbox{background:#0f3a2a;border:1px solid rgba(255,255,255,.15);border-radius:16px;padding:20px;width:min(360px,100%);box-shadow:0 20px 50px rgba(0,0,0,.5)}
-.pwbox h3{margin:0 0 6px;font-size:20px}.pwbox p{margin:0 0 12px;font-size:14px;color:var(--mute)}.pwbox p.bad{color:#ffb3a8}.pwbox input{width:100%;margin-bottom:12px;font-size:18px;letter-spacing:.1em}.pwbox .row{justify-content:flex-end}
+.pwbox h3{margin:0 0 6px;font-size:20px}.pwbox p{margin:0 0 12px;font-size:14px;color:var(--mute)}.pwbox p.bad{color:#ffb3a8}.pwbox input.pin{display:block;width:100%;margin:0 0 14px;font-size:34px;font-weight:700;text-align:center;letter-spacing:.6em;padding-left:.6em;min-height:64px;text-transform:none}.pwbox input.pin::placeholder{letter-spacing:.5em;opacity:.35}
+.pwbox .row{justify-content:flex-end}.pwbox .row .hot:disabled{opacity:.45}
+.pwnone{display:block;width:100%;margin-top:12px;background:none;border:1px dashed rgba(255,255,255,.35);color:var(--ink);min-height:44px;border-radius:10px;font:inherit;font-weight:700;cursor:pointer}.pwnone[hidden]{display:none}.pwbox .row{justify-content:flex-end}
 </style>
 <section id="game" class="hide" style="--hh:min(calc((100vw - 24px)/15.3*1.34),94px,14.74vh)">
  <svg class="scene" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
@@ -710,7 +712,7 @@ const FCACHE={};
 function tileInner(t){if(FCACHE[t])return FCACHE[t];const n=+t[1];let h;if(t[0]==='p')h=dotsSVG(n);else if(t[0]==='s')h=n===1?BIRD:sticksSVG(n);else if(t==='z7')h=BAI;else{const[b,i]=face(t);h=`<b>${b}</b>${i!==''?`<i>${i}</i>`:''}`}return FCACHE[t]=h}
 function tile(t,cls=''){if(typeof t!=='string'||!TILE_RE.test(t))return'';return`<span class="tl t${t[0]} t${t} ${cls}" data-t="${t}">${tileInner(t)}</span>`}
 const back='<span class="tl bk"></span>';
-let roomLocked=false,roomPw='',pwCode=null;let meV=null,myGen=0,voiceList=[];let ws=null,wsOK=false,pid=null,myName='',code=null,local=false,isHost=false,hostSt=null,roomSt=null,roomOwner=null,online={},skew=0,sel=null,names={},view='home',peek=-1,lastHand=-1,lastW=0,wantJoin=null;
+let roomLocked=false,roomPw='',pwCode=null,pwMode='join',createPw='';let meV=null,myGen=0,voiceList=[];let ws=null,wsOK=false,pid=null,myName='',code=null,local=false,isHost=false,hostSt=null,roomSt=null,roomOwner=null,online={},skew=0,sel=null,names={},view='home',peek=-1,lastHand=-1,lastW=0,wantJoin=null;
 const sNow=()=>Date.now()+skew;const own=()=>local||(roomOwner&&roomOwner===meV);
 const myId=()=>local?'local':meV;
 const cur=()=>isHost?hostSt:roomSt;
@@ -746,14 +748,20 @@ function connect(){const url=(location.protocol==='https:'?'wss://':'ws://')+loc
   else if(m.t==='err'){toast(m.m)}
   else if(m.t==='needpw'){pwAsk(m.code,m.msg)}
   else if(m.t==='kicked'){toast('你在别的窗口打开了这个房间')}}}
-function createRoom(){if(!wsOK)return toast('还没连上服务器');local=false;isHost=false;hostSt=null;wsend({t:'create',pw:$('inPw').value.trim()})}
+function createRoom(){if(!wsOK)return toast('还没连上服务器');local=false;isHost=false;hostSt=null;wsend({t:'create',pw:createPw||''})}
 function joinRoom(c){c=String(c).toUpperCase().trim();if(!/^[A-Z]{4}$/.test(c))return toast('房间号是 4 个字母');local=false;isHost=false;hostSt=null;if(wsOK)wsend({t:'join',code:c});else wantJoin=c}
 function solo(){primed=false;local=true;isHost=true;code=null;hostSt=newGame([{uid:'local',ai:false},{ai:true,n:1},{ai:true,n:2},{ai:true,n:3}]);startPick(hostSt,Date.now());render()}
 let leaveArm=0;function confirmLeave(){if(Date.now()-leaveArm<3000)return true;leaveArm=Date.now();toast('再按一次「离开」退出房间（可以用房间号回来）');return false}
 /* 房间密码 */
-function pwAsk(c,msg){pwCode=c;$('pwMsg').textContent=msg||'这个房间设了密码，请输入房主给你的密码。';$('pwMsg').classList.toggle('bad',!!msg);$('pwDlg').classList.remove('hide');const i=$('inPwJoin');i.value='';setTimeout(()=>i.focus(),50)}
+/* 一个对话框三种用途：join 进有密码的房间 / create 创建前问要不要密码 / change 房主改密码 */
+const PWT={join:['输入房间密码','这个房间设了密码，请输入房主给你的 4 位数字。','进入'],create:['要不要设房间密码？','设了密码，朋友要输入这 4 位数字才能进房间。','设密码并创建'],change:['设房间密码','输入新的 4 位数字。已经在房间里的人不受影响。','保存']};
+function pwOpen(mode,msg){pwMode=mode;const t=PWT[mode];$('pwT').textContent=t[0];$('pwMsg').textContent=msg||t[1];$('pwMsg').classList.toggle('bad',!!msg);$('pwOk').textContent=t[2];$('pwNone').hidden=mode!=='create';
+ $('pwDlg').classList.remove('hide');const i=$('inPwJoin');i.value='';pwChk();setTimeout(()=>i.focus(),50)}
+function pwAsk(c,msg){pwCode=c;pwOpen('join',msg)}
 function pwClose(){$('pwDlg').classList.add('hide');pwCode=null}
-function pwGo(){const v=$('inPwJoin').value.trim();if(!v)return $('inPwJoin').focus();const c=pwCode;$('pwDlg').classList.add('hide');if(wsOK)wsend({t:'join',code:c,pw:v})}
+function pwChk(){const i=$('inPwJoin'),v=i.value.replace(/[^0-9]/g,'').slice(0,4);if(i.value!==v)i.value=v;$('pwOk').disabled=v.length!==4}
+function pwGo(){const v=$('inPwJoin').value;if(!/^[0-9]{4}$/.test(v))return $('inPwJoin').focus();$('pwDlg').classList.add('hide');
+ if(pwMode==='join'){if(wsOK)wsend({t:'join',code:pwCode,pw:v})}else if(pwMode==='create'){createPw=v;createRoom()}else{wsend({t:'setpw',pw:v});toast('密码已改成 '+v)}}
 function goHome(){primed=false;vOff();if(!local&&code)wsend({t:'leave'});isHost=false;hostSt=null;roomSt=null;local=false;code=null;sel=null;try{history.replaceState(null,'',location.pathname+location.search)}catch(e){try{location.hash=''}catch(_){}}show('home')}
 
 /* ---------- 在线语音（WebRTC 点对点，服务器只转发连线信息） ---------- */
@@ -860,7 +868,7 @@ function renderPick(st){const p=pickView(st.pick);if(!p)return;const me=mySeat()
 function render(){const st=cur();if(!st)return;if(st.handNo!==lastHand){lastHand=st.handNo;sel=null}
  if(st.phase==='lobby'){show('lobby');renderLobby(st)}else if(st.phase==='pick'){show('pick');renderPick(st)}else{show('game');renderGame(st)}fetchNames(st)}
 function renderLobby(st){$('lbCode').textContent=code;const ms=mySeat(),hid=local?myId():roomOwner,isHost=own();
- const lp=$('lbPw');if(local)lp.innerHTML='';else if(isHost){if(!lp.contains(document.activeElement))lp.innerHTML=`<span class="pwlab">${roomPw?'房间密码：<b>'+esc(roomPw)+'</b>':'这个房间没有密码，谁有房间号都能进'}</span><input id="inPwSet" maxlength="12" autocomplete="off" placeholder="${roomPw?'新密码（留空=取消密码）':'设一个密码'}"><button class="alt" id="btnPwSet">${roomPw?'改密码':'设密码'}</button>`}
+ const lp=$('lbPw');if(local)lp.innerHTML='';else if(isHost){lp.innerHTML=roomPw?`<span class="pwlab">房间密码：<b>${esc(roomPw)}</b></span><button class="alt" data-pw="change">改密码</button><button class="alt" data-pw="clear">取消密码</button>`:`<span class="pwlab">没有密码，谁有房间号都能进</span><button class="alt" data-pw="change">设密码</button>`}
  else lp.innerHTML=roomLocked?'<span class="pwlab">这个房间有密码</span>':'';
  $('seats').innerHTML=st.seats.map((x,i)=>`<div class="seat"><span class="w">${'东南西北'[i]}</span><span class="nm ${x?'':'empty'}">${esc(seatName(st,i))}${x&&x.uid&&x.uid===hid?' · 房主':''}${micI(x)}</span>${!x&&ms<0?`<button data-a="sit" data-s="${i}">坐这里</button>`:''}${!x&&isHost?`<button class="alt" data-a="addAI" data-s="${i}">加电脑</button>`:''}${x&&isHost&&x.uid!==myId()?`<button class="alt" data-a="clear" data-s="${i}">移除</button>`:''}</div>`).join('');
  const full=st.seats.every(Boolean);$('btnStart').hidden=!isHost;$('btnStart').disabled=!full;$('btnFill').hidden=!isHost||full;$('btnStand').hidden=ms<0||isHost;
@@ -1034,8 +1042,9 @@ $('btnStart').onclick=()=>act({type:'start'});
 $('btnFill').onclick=()=>{const st=cur();st&&st.seats.forEach((x,i)=>{if(!x)act({type:'addAI',seat:i})})};
 $('btnStand').onclick=()=>act({type:'stand'});
 $('btnCopy').onclick=()=>{const u=location.origin+location.pathname+'#'+code;navigator.clipboard.writeText('来打麻将！房间号 '+code+'，点这里直接进：'+u).then(()=>toast(roomLocked?'已复制邀请链接。密码不在链接里，记得另外告诉朋友':'已复制邀请链接'),()=>toast('房间号：'+code))};
-$('lbPw').onclick=e=>{if(e.target.id==='btnPwSet'){const v=$('inPwSet').value.trim();if(!v&&!roomPw)return $('inPwSet').focus();wsend({t:'setpw',pw:v});$('inPwSet').value='';document.activeElement&&document.activeElement.blur();toast(v?'密码已设好：'+v:'已取消密码')}};
-$('pwOk').onclick=pwGo;$('pwCancel').onclick=()=>{pwClose();if(code&&(!roomSt||!roomSt.seats))goHome()};$('inPwJoin').onkeydown=e=>{if(e.key==='Enter')pwGo()};
+$('lbPw').onclick=e=>{const b=e.target.closest('button[data-pw]');if(!b)return;if(b.dataset.pw==='change')pwOpen('change');else{wsend({t:'setpw',pw:''});toast('已取消密码，谁有房间号都能进')}};
+$('inPwJoin').oninput=pwChk;$('pwNone').onclick=()=>{$('pwDlg').classList.add('hide');createPw='';createRoom()};
+$('pwOk').onclick=pwGo;$('pwCancel').onclick=()=>{const m=pwMode;pwClose();if(m==='join'&&code&&(!roomSt||!roomSt.seats))goHome()};$('inPwJoin').onkeydown=e=>{if(e.key==='Enter')pwGo()};
 $('btnHome').onclick=goHome;
 $('gLeave').onclick=()=>{if(local||confirmLeave())goHome()};
 $('gRules').onclick=()=>{document.body.classList.add('showrules');$('rules').querySelector('details').open=true};
@@ -1046,7 +1055,7 @@ $('chatp').addEventListener('click',e=>{const b=e.target.closest('button[data-i]
 document.addEventListener('click',e=>{if(!e.target.closest('#chatp')&&!e.target.closest('#gChat'))$('chatp').classList.add('hide')});
 $('gMic').onclick=vToggle;$('lbMic').onclick=vToggle;$('pkRoll').onclick=()=>{ac();sndReady=sndMode<2;act({type:'roll'})};$('pkTiles').onclick=e=>{const b=e.target.closest('button[data-k]');if(b&&!b.disabled)act({type:'grab',k:+b.dataset.k})};setInterval(()=>{if(view==='pick'){const st=cur();if(st&&st.pick)renderPick(st)}},500);$('gSnd').onclick=()=>{sndMode=(sndMode+1)%3;try{localStorage.setItem('mj_snd',sndMode)}catch(e){}sndBtn();try{speechSynthesis.cancel()}catch(e){}if(sndMode<2){ac();sndReady=true;SFX.ding()}};sndBtn();
 
-$('btnCreate').onclick=()=>{saveName();if(!myName)return toast('先输入昵称');createRoom()};
+$('btnCreate').onclick=()=>{saveName();if(!myName)return toast('先输入昵称');if(!wsOK)return toast('还没连上服务器');pwOpen('create')};
 function saveName(){const raw=$('inName').value.trim();if([...raw].length>10){toast('昵称最多 10 个字');$('inName').value=[...raw].slice(0,10).join('')}const v=[...$('inName').value.trim()].slice(0,10).join('');if(v&&v!==myName){myName=v;try{localStorage.setItem('mj_name',myName)}catch(e){}if(wsOK)wsend({t:'name',name:myName})}}
 $('btnJoin').onclick=()=>{saveName();if(!myName)return toast('先输入昵称');joinRoom($('inCode').value)};
 $('inCode').addEventListener('keydown',e=>{if(e.key==='Enter')joinRoom($('inCode').value)});
