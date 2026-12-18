@@ -70,8 +70,17 @@ wss.on('connection',ws=>{
   ws.pid=null;ws.name='玩家';ws.code=null;ws.alive=true;let bucket=30,last=Date.now();
   ws.on('pong',()=>ws.alive=true);
   let rb=300,rl=Date.now();
-  ws.on('message',raw=>{
-    const now=Date.now();let m;try{m=JSON.parse(raw)}catch(e){return}if(!m||typeof m.t!=='string')return;
+  let ab=60,al=Date.now();
+  ws.on('message',(raw,isBin)=>{
+    const now=Date.now();
+    /* 语音转发：点对点连不上时，声音经服务器转给指定的人。格式：[人数][每人6字节编号][声音数据] */
+    if(isBin){ab=Math.min(60,ab+(now-al)/25);al=now;if(--ab<0)return;
+      const room=ws.code&&rooms.get(ws.code),me=room&&room.members.get(ws.pid);if(!me||me.ws!==ws||!me.mic)return;
+      const buf=Buffer.isBuffer(raw)?raw:Buffer.concat(raw),n=buf[0];if(!(n>=1&&n<=8)||buf.length<=1+6*n||buf.length>1+6*n+2400)return;
+      const body=buf.subarray(1+6*n),out=Buffer.concat([Buffer.from(me.vid,'hex'),body]);
+      for(let i=0;i<n;i++){const v=buf.subarray(1+6*i,7+6*i).toString('hex');for(const t of room.members.values())if(t.vid===v&&t.ws&&t!==me&&t.ws.readyState===1){t.ws.send(out,{binary:true});break}}
+      return}
+    let m;try{m=JSON.parse(raw)}catch(e){return}if(!m||typeof m.t!=='string')return;
     /* 语音连线信令：只转发给同房间的指定玩家 */
     if(m.t==='rtc'){rb=Math.min(300,rb+(now-rl)/20);rl=now;if(--rb<0)return;
       const room=ws.code&&rooms.get(ws.code),me=room&&room.members.get(ws.pid);if(!me||me.ws!==ws||typeof m.to!=='string'||!m.d||typeof m.d!=='object')return;
