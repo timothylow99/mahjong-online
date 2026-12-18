@@ -19,7 +19,8 @@ const wss=new WebSocketServer({server,path:'/ws',maxPayload:16*1024});
 const rooms=new Map();      // code -> room
 const pidRoom=new Map();    // pid -> code
 const LOBBY=['sit','stand','addAI','clear','start','next','restart','chat','roll','grab'];
-const cleanPw=p=>[...String(p||'').replace(/[\u0000-\u001f<>]/g,'').trim()].slice(0,12).join('')||null;
+/* 房间密码：只接受 4 个数字 */
+const cleanPw=p=>{const v=String(p==null?'':p).trim();return /^[0-9]{4}$/.test(v)?v:null};
 const clean=s=>[...String(s||'').replace(/[\u0000-\u001f<>]/g,'').trim()].slice(0,10).join('');
 
 function newCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ';for(;;){let c='';for(let i=0;i<4;i++)c+=A[crypto.randomInt(A.length)];if(!rooms.has(c))return c}}
