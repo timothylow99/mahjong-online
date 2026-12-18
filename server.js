@@ -19,6 +19,7 @@ const wss=new WebSocketServer({server,path:'/ws',maxPayload:16*1024});
 const rooms=new Map();      // code -> room
 const pidRoom=new Map();    // pid -> code
 const LOBBY=['sit','stand','addAI','clear','start','next','restart','chat','roll','grab'];
+const cleanPw=p=>[...String(p||'').replace(/[\u0000-\u001f<>]/g,'').trim()].slice(0,12).join('')||null;
 const clean=s=>[...String(s||'').replace(/[\u0000-\u001f<>]/g,'').trim()].slice(0,10).join('');
 
 function newCode(){const A='ABCDEFGHJKLMNPQRSTUVWXYZ';for(;;){let c='';for(let i=0;i<4;i++)c+=A[crypto.randomInt(A.length)];if(!rooms.has(c))return c}}
@@ -45,9 +46,9 @@ function online(room){const o={};for(const m of room.members.values())o[m.vid]=!
 function voice(room){const v=[];for(const m of room.members.values())if(m.ws)v.push({v:m.vid,g:m.gen,mic:!!m.mic});return v}
 function broadcast(room){const nm=names(room),on=online(room),vc=voice(room),now=Date.now(),ow=vidOf(room,room.owner);
   for(const [pid,m] of room.members)if(m.ws){const st=view(room,pid);if(st.seats)st.seats=st.seats.map(x=>x&&x.uid?Object.assign({},x,{uid:vidOf(room,x.uid)}):x);
-    send(m.ws,{t:'room',code:room.code,owner:ow,me:m.vid,gen:m.gen,names:nm,online:on,voice:vc,now,st})}}
+    send(m.ws,{t:'room',code:room.code,locked:!!room.pw,pw:pid===room.owner?room.pw:undefined,owner:ow,me:m.vid,gen:m.gen,names:nm,online:on,voice:vc,now,st})}}
 
-function attach(room,ws){const pid=ws.pid;
+function attach(room,ws){const pid=ws.pid;if(room.known)room.known.add(pid);
   const old=pidRoom.get(pid);if(old&&old!==room.code)detach(ws,true);
   let m=room.members.get(pid);if(!m){m={name:ws.name||'玩家',ws:null,vid:newVid(),gen:0,mic:false};room.members.set(pid,m)}
   if(m.ws&&m.ws!==ws){try{send(m.ws,{t:'kicked'});m.ws.close()}catch(e){}}
@@ -92,8 +93,15 @@ wss.on('connection',ws=>{
       const code=pidRoom.get(ws.pid),room=code&&rooms.get(code);send(ws,{t:'hi',now,room:room?code:null});if(room)attach(room,ws);return}
     if(!ws.pid)return;
     if(m.t==='name'){ws.name=clean(m.name)||'玩家';const room=ws.code&&rooms.get(ws.code);if(room){const mm=room.members.get(ws.pid);if(mm)mm.name=ws.name;broadcast(room)}return}
-    if(m.t==='create'){const code=newCode();const room={code,owner:ws.pid,members:new Map(),st:E.newGame([{uid:ws.pid,ai:false},null,null,null]),endAt:0,touched:now};rooms.set(code,room);attach(room,ws);return}
-    if(m.t==='join'){const code=String(m.code||'').toUpperCase().trim(),room=rooms.get(code);if(!room)return send(ws,{t:'err',m:'找不到房间 '+code});attach(room,ws);return}
+    if(m.t==='create'){const code=newCode();const room={code,pw:cleanPw(m.pw),pwBad:[],known:new Set(),owner:ws.pid,members:new Map(),st:E.newGame([{uid:ws.pid,ai:false},null,null,null]),endAt:0,touched:now};rooms.set(code,room);attach(room,ws);return}
+    if(m.t==='join'){const code=String(m.code||'').toUpperCase().trim(),room=rooms.get(code);if(!room)return send(ws,{t:'err',m:'找不到房间 '+code});
+      /* 有密码的房间：新进来的人要输入房主给的密码（已经在房间里的人重连不用） */
+      if(room.pw&&!room.members.has(ws.pid)&&!room.known.has(ws.pid)){if(typeof m.pw!=='string')return send(ws,{t:'needpw',code});
+        room.pwBad=room.pwBad.filter(t=>now-t<60000);ws.pwBad=(ws.pwBad||[]).filter(t=>now-t<60000);
+        if(ws.pwBad.length>=5||room.pwBad.length>=20)return send(ws,{t:'needpw',code,msg:'密码错太多次，请等一分钟再试'});
+        if(m.pw.trim()!==room.pw){ws.pwBad.push(now);room.pwBad.push(now);return send(ws,{t:'needpw',code,msg:'密码不对，请再问房主'})}}
+      attach(room,ws);return}
+    if(m.t==='setpw'){const room=ws.code&&rooms.get(ws.code);if(!room||room.owner!==ws.pid)return;room.pw=cleanPw(m.pw);room.known=new Set(room.members.keys());broadcast(room);return}
     if(m.t==='leave'){detach(ws,true);return}
     /* 关掉页面：在等人的房间里直接让出座位；牌局中照旧保留座位（掉线处理） */
     if(m.t==='bye'){const room=ws.code&&rooms.get(ws.code);if(room&&room.st.phase==='lobby')detach(ws,true);return}
