@@ -100,6 +100,10 @@ function ronWin(st,ws,tile,from,now){const list=ws.map((w,i)=>{const tiles=st.ha
 function takeLast(st){const L=st.last;(L.front?st.front[L.seat]:st.discards[L.seat]).pop()}
 function doAddKong(st,s,t,now){const m=st.melds[s].find(m=>m.k==='pung'&&m.tiles[0]===t);if(m.kept){rm(st.front[m.from],YJ);m.kept=false}rm(st.hands[s],t);m.k='kong';m.added=true;m.tiles.push(t);st.anyMeld=true;addLog(st,[s,'加杠 '+tname(t)]);
  const d=drawTile(st,s,true);if(d===null)return exhaust(st);st.stage='discard';st.drawn=d;st.kongDraw=true;st.ts=now;st.deadline=now+TURN_MS;checkEight(st,s,now)}
+/* 优先级：胡 > 碰/杠 > 吃。已经有人选了某个动作，而还没决定的人都不可能比他优先，就马上结算，不用等（例如碰的人不用等吃的人） */
+const CR={win:3,pung:2,kong:2,chow:1,pass:0};
+function claimDecided(c){let best=0;for(const k in c.resp)best=Math.max(best,CR[c.resp[k].k]||0);if(!best)return false;
+ for(const k in c.opts){if(c.resp[k])continue;const o=c.opts[k],p=o.win?3:(o.pung||o.kong)?2:o.chows?1:0;if(p>=best)return false}return true}
 function resolve(st,now){const{resp}=st.claims,L=st.last,order=[1,2,3].map(i=>(L.seat+i)%4).filter(s=>resp[s]);st.claims=null;
  const ws=order.filter(s=>resp[s].k==='win');if(ws.length){takeLast(st);return ronWin(st,ws.length===3?ws:[ws[0]],L.tile,L.seat,now)}
  let s=order.find(s=>resp[s].k==='pung'||resp[s].k==='kong');
@@ -132,7 +136,7 @@ function step(st,seat,a,now){if(st.phase!=='play'||seat<0||!a)return'x';
   else if(!rob&&((k==='pung'&&o.pung)||(k==='kong'&&o.kong)))c.resp[seat]={k};
   else if(!rob&&k==='chow'&&o.chows){const ch=o.chows.find(x=>Array.isArray(a.tiles)&&x[0]===a.tiles[0]&&x[1]===a.tiles[1]);if(!ch)return'x';c.resp[seat]={k,tiles:ch}}
   else return'x';
-  if(Object.keys(c.opts).every(s=>c.resp[s]))(rob?resolveRob:resolve)(st,now);return null}
+  if(Object.keys(c.opts).every(s=>c.resp[s])||(!rob&&claimDecided(c)))(rob?resolveRob:resolve)(st,now);return null}
  return'x'}
 /* ---- 电脑 ---- */
 function keepVal(h,t,st,s){let v=(cnt(h,t)-1)*4;if(t===YJ)v+=1.5;if(t[0]==='z'){if(hval(st,s,+t[1]))v+=1;return v}
