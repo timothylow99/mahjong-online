@@ -88,7 +88,11 @@ function settle(st){const r=st.result,R={},add=(c,f,t,v)=>{if(!v||f===t)return;R
   for(const w of W)for(let o=0;o<4;o++)add('赢家幺鸡',o,w,yj[w]);
   for(const a of non)for(const b of non){add('幺鸡对账',b,a,yj[a]);add('台分',b,a,tai[a])}r.non=non}
  for(let s=0;s<4;s++){const k=kongPts(st,s);for(let o=0;o<4;o++)add('杠',o,s,k)}
- r.rows=R;r.pay=[0,1,2,3].map(s=>Object.values(R).reduce((a,v)=>a+v[s],0));st.scores=st.scores.map((v,i)=>v+r.pay[i]);st.phase='end'}
+ r.rows=R;r.pay=[0,1,2,3].map(s=>Object.values(R).reduce((a,v)=>a+v[s],0));st.scores=st.scores.map((v,i)=>v+r.pay[i]);st.phase='end';
+ /* 历史记录：每局结束存一笔（整场的数据），重新开始时清空 */
+ st.hist=st.hist||[];st.hist.push({n:st.handNo|0,w:st.wind|0,d:st.dealer,t:r.type,self:!!r.self,from:r.from==null?null:r.from,zs:r.type==='zha'?r.seat:null,
+  win:r.type==='win'?r.winners.map(w=>({s:w.seat,tai:w.tai,raw:w.raw,price:w.price,items:(w.items||[]).map(x=>[x[0],x[1]]),tiles:(w.tiles||[]).slice(),melds:st.melds[w.seat].map(m=>(m.tiles||[]).slice()),fl:st.flowers[w.seat].slice()})):[],
+  pay:r.pay.slice(),tot:st.scores.slice(),rows:JSON.parse(JSON.stringify(R))});if(st.hist.length>300)st.hist.shift()}
 function finishWin(st,list,self,from,now){st.result={type:'win',winners:list,self,from};settle(st);{const w=list[0].seat;if(st.seats&&st.seats[w]&&st.seats[w].ai&&!st.seats[w].uid)st.chat={s:w,i:self?8:3,id:((st.chat&&st.chat.id)||0)+1}}addLog(st,[list[0].seat,self?'自摸！':'胡牌！'])}
 function exhaust(st){st.result={type:'draw'};settle(st);addLog(st,[-1,'流局'])}
 function zha(st,s,from){st.result={type:'zha',seat:s,from};st.hands[s]=sortT(st.hands[s]);settle(st);addLog(st,[s,'诈胡！'])}
@@ -146,7 +150,7 @@ function hostTick(st,now){if(st.phase==='pick')return pickTick(st,now);if(st.pha
  return false}
 /* ---------- 抓位子：每人掷骰子，点数大的先抽东南西北，抽到东的坐东做庄 ---------- */
 const PICK_MS=15000;const d6=()=>1+Math.floor(Math.random()*6);
-function startPick(st,now){Object.assign(st,{phase:'pick',scores:[0,0,0,0],dealer:0,wind:0,moves:0,handNo:0,result:null,chat:null,wall:null,hands:null,claims:null});
+function startPick(st,now){Object.assign(st,{hist:[],phase:'pick',scores:[0,0,0,0],dealer:0,wind:0,moves:0,handNo:0,result:null,chat:null,wall:null,hands:null,claims:null});
  st.pick={stage:'roll',rolls:[[],[],[],[]],dice:[null,null,null,null],need:[0,1,2,3],cur:[false,false,false,false],round:1,tie:[],order:null,tiles:null,taken:[null,null,null,null],turn:0,ts:now,deadline:now+PICK_MS}}
 function cmpRolls(a,b){for(let i=0;i<Math.max(a.length,b.length);i++){const x=a[i]|0,y=b[i]|0;if(x!==y)return y-x}return 0}
 function pickRoll(st,s,now){const p=st.pick;if(!p||p.stage!=='roll'||!p.need.includes(s)||p.cur[s])return false;

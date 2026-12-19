@@ -29,7 +29,7 @@ function seatOf(room,pid){return room.st.seats.findIndex(x=>x&&x.uid===pid)}
 /* 每个玩家只看得到自己的牌 */
 function view(room,pid){
   const st=room.st,me=seatOf(room,pid),v=Object.assign({},st),open=st.phase==='end'||st.phase==='over';
-  delete v.seqs;delete v.chatTs;delete v.taunt;
+  delete v.seqs;delete v.chatTs;delete v.taunt;delete v.hist;
   if(st.hands&&!open)v.hands=st.hands.map((h,i)=>i===me?h:h.map(()=>'?'));
   if(st.wall)v.wall=new Array(st.wall.length).fill(0);
   if(st.claims){const c={opts:{},resp:{}};if(st.claims.rob)c.rob=st.claims.rob;if(me>=0){if(st.claims.opts[me])c.opts[me]=st.claims.opts[me];if(st.claims.resp[me])c.resp[me]=st.claims.resp[me]}v.claims=c}
@@ -47,13 +47,14 @@ function online(room){const o={};for(const m of room.members.values())o[m.vid]=!
 function voice(room){const v=[];for(const m of room.members.values())if(m.ws)v.push({v:m.vid,g:m.gen,mic:!!m.mic});return v}
 function broadcast(room){const nm=names(room),on=online(room),vc=voice(room),now=Date.now(),ow=vidOf(room,room.owner);
   for(const [pid,m] of room.members)if(m.ws){const st=view(room,pid);if(st.seats)st.seats=st.seats.map(x=>x&&x.uid?Object.assign({},x,{uid:vidOf(room,x.uid)}):x);
+    const hl=(room.st.hist||[]).length;if(m.histN!==hl){m.histN=hl;send(m.ws,{t:'hist',h:room.st.hist||[]})}
     send(m.ws,{t:'room',code:room.code,locked:!!room.pw,pw:pid===room.owner?room.pw:undefined,owner:ow,me:m.vid,gen:m.gen,names:nm,online:on,voice:vc,now,st})}}
 
 function attach(room,ws){const pid=ws.pid;if(room.known)room.known.add(pid);
   const old=pidRoom.get(pid);if(old&&old!==room.code)detach(ws,true);
   let m=room.members.get(pid);if(!m){m={name:ws.name||'玩家',ws:null,vid:newVid(),gen:0,mic:false};room.members.set(pid,m)}
   if(m.ws&&m.ws!==ws){try{send(m.ws,{t:'kicked'});m.ws.close()}catch(e){}}
-  m.ws=ws;m.gen++;m.mic=false;m.name=ws.name||m.name;pidRoom.set(pid,room.code);ws.code=room.code;
+  m.ws=ws;m.gen++;m.mic=false;m.histN=-1;m.name=ws.name||m.name;pidRoom.set(pid,room.code);ws.code=room.code;
   const s=seatOf(room,pid);if(s>=0&&room.st.seats[s].dc)room.st.seats[s].dc=false;
   if(!room.owner||!room.members.get(room.owner))room.owner=pid;
   broadcast(room);
