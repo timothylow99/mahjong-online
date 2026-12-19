@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>马来西亚麻将 · 四人联机</title>
+<link rel="apple-touch-icon" href="apple-touch-icon.png"><link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png"><link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="马来西亚麻将"><meta name="apple-mobile-web-app-status-bar-style" content="black"><meta name="theme-color" content="#0b3a26">
 <meta name="claude:search" content="一款四人在线麻将网页游戏，按家乡规则计分：含花牌、幺鸡、杠分、诈胡和满台四台的积分结算。玩家可以开房间、用房间号邀请朋友入座，空位由电脑补上，也可以单机对战三个电脑练习。界面是绿色牌桌和象牙色牌面，类似棋牌室的麻将桌。">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Crect x=%2218%22 y=%228%22 width=%2264%22 height=%2284%22 rx=%2210%22 fill=%22%23fbf6e8%22 stroke=%22%231c8a55%22 stroke-width=%226%22/%3E%3Ctext x=%2250%22 y=%2266%22 font-size=%2246%22 text-anchor=%22middle%22 fill=%22%23c3261c%22%3E%E4%B8%AD%3C/text%3E%3C/svg%3E">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;900&family=Noto+Sans+SC:wght@400;700&display=swap" rel="stylesheet">
@@ -908,10 +910,10 @@ function rRecv(buf){const u=new Uint8Array(buf);if(u.length<16)return;let vid=''
  const st=R.play[vid]||(R.play[vid]={t:0}),now=c.currentTime;if(st.t<now+0.02)st.t=now+0.12;if(st.t>now+0.7)return;
  const src=c.createBufferSource();src.buffer=abuf;src.connect(c.destination);src.start(st.t);st.t+=abuf.duration;if(pk>0.05)R.rx[vid]=Date.now()}
 function vApply(){const t=vTrack();for(const P of V.pcs.values())if(P.sender)P.sender.replaceTrack(t).catch(()=>{})}
-function vUnlock(){for(const P of V.pcs.values())if(P.audio&&P.audio.paused&&P.audio.srcObject)P.audio.play().catch(()=>{})}
+function vUnlock(){if(actx&&actx.state!=='running')ac();for(const P of V.pcs.values())if(P.audio&&P.audio.paused&&P.audio.srcObject)P.audio.play().catch(()=>{})}
 async function vToggle(){if(local)return toast('单机练习没有语音');if(!vOK())return toast('这个浏览器不支持语音，请用 Chrome 或 Safari');if(V.busy)return;vUnlock();
  if(V.mic){V.mic=false;rStop();if(V.stream){V.stream.getTracks().forEach(t=>t.stop());V.stream=null}V.me=null;vApply();wsend({t:'mic',on:false});vUI();return}
- V.busy=true;vUI();try{V.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});V.mic=true;vApply();V.me=vAn(V.stream);rStart();wsend({t:'mic',on:true});toast('麦克风已打开，房间里的人都听得到你')}
+ V.busy=true;vUI();try{V.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});V.mic=true;vApply();ac();V.me=vAn(V.stream);rStart();setTimeout(ac,300);setTimeout(ac,1200);wsend({t:'mic',on:true});toast('麦克风已打开，房间里的人都听得到你')}
  catch(e){toast(e&&(e.name==='NotAllowedError'||e.name==='SecurityError')?'麦克风被拒绝了：请在浏览器设置里允许这个网站使用麦克风':'打不开麦克风，请检查设备')}V.busy=false;vUI()}
 function vAn(ms){const c=ac();if(!c)return null;try{const src=c.createMediaStreamSource(ms),an=c.createAnalyser();an.fftSize=512;src.connect(an);return{an,buf:new Uint8Array(an.fftSize)}}catch(e){return null}}
 function vLevel(a){if(!a)return 0;a.an.getByteTimeDomainData(a.buf);let m=0;for(const b of a.buf){const x=Math.abs(b-128);if(x>m)m=x}return m}
@@ -1002,7 +1004,10 @@ const AVATARS=[
 function avatar(i,bot){return`<svg viewBox="0 0 120 130">${AVATARS[i%4]}${bot?'<rect x="2" y="104" width="24" height="16" rx="4" fill="#fff" stroke="#c8231b"/><text x="14" y="116" font-size="10" text-anchor="middle" fill="#c8231b" font-weight="700">AI</text>':''}</svg>`}
 /* ---------- 声音 ---------- */
 let actx=null,sndMode=0,sndReady=false;try{sndMode=+(localStorage.getItem('mj_snd')||0)||0}catch(e){}
-function ac(){if(!actx){try{actx=new(window.AudioContext||window.webkitAudioContext)()}catch(e){}}try{if(actx&&actx.state==='suspended')actx.resume()}catch(e){}return actx}
+function ac(){if(!actx){try{actx=new(window.AudioContext||window.webkitAudioContext)();
+  /* iPad/iPhone 开麦后声音系统会被切换，状态变成 interrupted，要再叫醒一次，否则测不到音量、转发也会是没声音 */
+  actx.onstatechange=()=>{if(actx.state!=='running'&&actx.state!=='closed'&&(V.mic||V.pcs.size))try{actx.resume().catch(()=>{})}catch(e){}}}catch(e){}}
+ try{if(actx&&actx.state!=='running'&&actx.state!=='closed')actx.resume().catch(()=>{})}catch(e){}return actx}
 let primed=false,quiet=false;document.addEventListener('pointerdown',()=>{ac();sndReady=true});
 function tone(f,d,type='sine',vol=.2,when=0,slide=0){const a=ac();if(!a||sndMode===2)return;const t=a.currentTime+when,o=a.createOscillator(),g=a.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(slide,t+d);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.006);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g).connect(a.destination);o.start(t);o.stop(t+d+.03)}
 function noise(d,vol,when=0,freq=2500){const a=ac();if(!a||sndMode===2)return;const t=a.currentTime+when,b=a.createBuffer(1,Math.floor(a.sampleRate*d),a.sampleRate),c=b.getChannelData(0);for(let i=0;i<c.length;i++)c[i]=(Math.random()*2-1)*Math.pow(1-i/c.length,5);const sr=a.createBufferSource();sr.buffer=b;const fl=a.createBiquadFilter();fl.type='bandpass';fl.frequency.value=freq;fl.Q.value=1.4;const g=a.createGain();g.gain.value=vol;sr.connect(fl).connect(g).connect(a.destination);sr.start(t)}
