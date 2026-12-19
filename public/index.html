@@ -619,11 +619,14 @@ function nearWait(h,mc,t){return waitsOf(h,mc).some(w=>w[0]==='z'?t[0]==='z':w[0
 const seatWind=(st,s)=>(s-st.dealer+4)%4+1;
 const hval=(st,s,n)=>(n>=5?1:0)+(n===seatWind(st,s)?1:0)+(n===st.wind+1?1:0);
 function price(T){const a=2**(Math.floor(T)+1),b=2**(Math.ceil(T)+1);return(a+b)/2}
-function drawTile(st,s,back){for(;;){if(st.wall.length<=RESERVE)return null;const t=back?st.wall.pop():st.wall.shift();if(isBonus(t)){st.flowers[s].push(t);addLog(st,[s,'补花 '+tname(t)]);back=true;continue}st.hands[s].push(t);return t}}
+/* 收一张花；凑成一套花杠（同季四张=暗杠，1234 不同花=明杠）时记一笔「花杠」，大家会听到喊「杠」 */
+function addFlower(st,s,t,log){const a=flowerKongs(st.flowers[s]);st.flowers[s].push(t);if(log)addLog(st,[s,'补花 '+tname(t)]);const b=flowerKongs(st.flowers[s]);
+ if(b.ak>a.ak)addLog(st,[s,'花杠（暗杠）']);else if(b.mk>a.mk)addLog(st,[s,'花杠（明杠）'])}
+function drawTile(st,s,back){let fl=false;for(;;){if(st.wall.length<=RESERVE)return null;const t=back?st.wall.pop():st.wall.shift();if(isBonus(t)){addFlower(st,s,t,true);back=true;fl=true;continue}st.hands[s].push(t);st.repDraw=fl;return t}}
 function startHand(st,now){const w=makeWall();
  Object.assign(st,{wall:w,hands:[[],[],[],[]],melds:[[],[],[],[]],flowers:[[],[],[],[]],discards:[[],[],[],[]],front:[[],[],[],[]],nd:[0,0,0,0],anyMeld:false,last:null,claims:null,result:null,phase:'play',kongDraw:false,log:[],ban:null});
  for(let i=0;i<4;i++){const s=(st.dealer+i)%4;for(let k=0;k<(i?13:14);k++)st.hands[s].push(w.shift())}
- for(let i=0;i<4;i++){const s=(st.dealer+i)%4,h=st.hands[s];let b;while((b=h.findIndex(isBonus))>=0){st.flowers[s].push(h.splice(b,1)[0]);drawTile(st,s,true)}}
+ for(let i=0;i<4;i++){const s=(st.dealer+i)%4,h=st.hands[s];let b;while((b=h.findIndex(isBonus))>=0){addFlower(st,s,h.splice(b,1)[0],false);drawTile(st,s,true)}}st.repDraw=false;
  const dh=st.hands[st.dealer];st.turn=st.dealer;st.stage='discard';st.drawn=dh[dh.length-1];st.ts=now+INTRO_MS;st.deadline=now+INTRO_MS+TURN_MS;st.handNo=(st.handNo||0)+1;
  for(let i=0;i<4;i++)if(checkEight(st,(st.dealer+i)%4,now))return}
 function checkEight(st,s,now){if(st.phase==='play'&&st.flowers[s].length===8&&Object.values(counts(st.hands[s])).some(c=>c>=2)){finishWin(st,[{seat:s,tiles:st.hands[s].slice(),items:[['八张花，直接胡',4]],raw:4,tai:4}],true,null,now);return true}return false}
@@ -645,7 +648,7 @@ function scoreHand(st,s,tiles,self,wt){const ms=st.melds[s],fl=st.flowers[s],sw=
  if(s!==st.dealer&&!st.nd[s]&&!st.anyMeld)return{items:[['地胡',4]],raw:4,tai:4};
  const common=[];const zh=fl.filter(x=>+x[1]===sw).length;if(zh)common.push(['正花 ×'+zh,zh]);
  if(fl.length>=7)common.push([fl.length+' 张花',4]);else for(const k of'fg')if([1,2,3,4].every(n=>fl.includes(k+n)))common.push([k==='f'?'梅兰菊竹一整套':'春夏秋冬一整套',4]);
- if(self&&st.kongDraw)common.push(['杠上开花',1]);
+ if(self&&st.kongDraw)common.push(['杠上开花',1]);else if(self&&st.repDraw)common.push(['补花自摸（杠上开花）',1]);
  if(self&&st.wall.length<=RESERVE)common.push(['海底捞月',1]);
  const all=tiles.concat(...ms.map(m=>m.tiles));const su=new Set(all.filter(t=>t[0]!=='z').map(t=>t[0])),hz=all.some(t=>t[0]==='z');
  const flush=su.size===0?['字一色',4]:su.size===1?(hz?['混一色',1]:['清一色',3]):null;
@@ -665,6 +668,11 @@ function scoreHand(st,s,tiles,self,wt){const ms=st.melds[s],fl=st.flowers[s],sw=
 /* ---- 结算 ---- */
 function yjOwn(st){const c=[0,0,0,0];for(let s=0;s<4;s++){c[s]+=cnt(st.hands[s],YJ)+st.front[s].length;
  for(const m of st.melds[s]){const n=cnt(m.tiles,YJ);if(!n)continue;if(m.k==='pung'&&m.tiles[0]===YJ&&m.from!=null){c[s]+=2;if(!m.kept)c[m.from]+=1}else c[s]+=m.k==='chow'&&m.kept?n-1:n}}return c}
+/* 没胡的人的台从哪里来（给结算画面列出来，大家可以核对） */
+function nwTaiWhy(st,s){const sw=seatWind(st,s),out=[];const zh=st.flowers[s].filter(x=>+x[1]===sw).length;if(zh)out.push('正花×'+zh);const c=counts(st.hands[s]);
+ const why=n=>{const w=[];if(n>=5)w.push('三元');if(n===sw)w.push('门风');if(n===st.wind+1)w.push('圈风');return w.join('+')};
+ for(const k in c)if(k[0]==='z'&&c[k]>=3&&hval(st,s,+k[1]))out.push(tname(k)+'暗刻（'+why(+k[1])+' '+hval(st,s,+k[1])+'台）');
+ for(const m of st.melds[s])if(m.k!=='chow'&&m.tiles[0][0]==='z'&&hval(st,s,+m.tiles[0][1]))out.push(tname(m.tiles[0])+(m.k==='pung'?'碰':'杠')+'（'+why(+m.tiles[0][1])+' '+hval(st,s,+m.tiles[0][1])+'台）');return out}
 function nwTai(st,s){const sw=seatWind(st,s);let t=st.flowers[s].filter(x=>+x[1]===sw).length;const c=counts(st.hands[s]);
  for(const k in c)if(k[0]==='z'&&c[k]>=3)t+=hval(st,s,+k[1]);for(const m of st.melds[s])if(m.k!=='chow'&&m.tiles[0][0]==='z')t+=hval(st,s,+m.tiles[0][1]);return t}
 function flowerKongs(fl){let ak=0,mk=0;const has=t=>fl.includes(t),used={};
@@ -676,7 +684,7 @@ function settle(st){const r=st.result,R={},add=(c,f,t,v)=>{if(!v||f===t)return;R
  if(r.type==='win')for(const w of r.winners){const p=price(w.tai);w.price=p;
   if(r.self){for(let o=0;o<4;o++)add('胡牌',o,w.seat,p)}else{add('胡牌',r.from,w.seat,p);for(const o of non)if(o!==r.from)add('胡牌',o,w.seat,p/2)}}
  if(r.type==='zha'){for(let o=0;o<4;o++)if(o!==r.seat)add('诈胡',r.seat,o,r.from==null?32:o===r.from?32:16)}
- if(r.type!=='draw'){const yj=yjOwn(st),tai=[0,1,2,3].map(s=>nwTai(st,s));r.yj=yj;r.nt=tai;
+ if(r.type!=='draw'){const yj=yjOwn(st),tai=[0,1,2,3].map(s=>nwTai(st,s));r.yj=yj;r.nt=tai;r.ntw=[0,1,2,3].map(s=>nwTaiWhy(st,s));
   for(const w of W)for(let o=0;o<4;o++)add('赢家幺鸡',o,w,yj[w]);
   for(const a of non)for(const b of non){add('幺鸡对账',b,a,yj[a]);add('台分',b,a,tai[a])}r.non=non}
  for(let s=0;s<4;s++){const k=kongPts(st,s);for(let o=0;o<4;o++)add('杠',o,s,k)}
@@ -700,18 +708,18 @@ function resolve(st,now){const{resp}=st.claims,L=st.last,order=[1,2,3].map(i=>(L
  const ws=order.filter(s=>resp[s].k==='win');if(ws.length){takeLast(st);return ronWin(st,ws.length===3?ws:[ws[0]],L.tile,L.seat,now)}
  let s=order.find(s=>resp[s].k==='pung'||resp[s].k==='kong');
  if(s!==undefined){const k=resp[s].k,n=k==='kong'?3:2,keep=k==='pung'&&L.tile===YJ&&!!L.front;if(!keep)takeLast(st);rm(st.hands[s],L.tile,n);st.melds[s].push({k,tiles:Array(n+1).fill(L.tile),from:L.seat,taken:L.tile,kept:keep});st.anyMeld=true;
-  if(k==='pung')st.ban={seat:s,tiles:[L.tile]};addLog(st,[s,(k==='kong'?'杠 ':'碰 ')+tname(L.tile)]);st.turn=s;st.stage='discard';st.ts=now;st.deadline=now+TURN_MS;st.drawn=null;st.kongDraw=false;
+  if(k==='pung')st.ban={seat:s,tiles:[L.tile]};addLog(st,[s,(k==='kong'?'杠 ':'碰 ')+tname(L.tile)]);st.turn=s;st.stage='discard';st.ts=now;st.deadline=now+TURN_MS;st.drawn=null;st.kongDraw=false;st.repDraw=false;
   if(k==='kong'){const d=drawTile(st,s,true);if(d===null)return exhaust(st);st.drawn=d;st.kongDraw=true;checkEight(st,s,now)}return}
  s=order.find(s=>resp[s].k==='chow');
  if(s!==undefined){const tl=resp[s].tiles,keep=L.tile===YJ&&!!L.front;if(!keep)takeLast(st);tl.forEach(t=>rm(st.hands[s],t));st.melds[s].push({k:'chow',tiles:sortT(tl.concat(L.tile)),from:L.seat,taken:L.tile,kept:keep});st.anyMeld=true;
-  {const t=L.tile,n=+t[1],su=t[0],seq=sortT(tl.concat(t)).map(x=>+x[1]),ban=[t];if(n===seq[0]&&n+3<=9)ban.push(su+(n+3));if(n===seq[2]&&n-3>=1)ban.push(su+(n-3));st.ban={seat:s,tiles:ban}}addLog(st,[s,'吃 '+tname(L.tile)]);st.turn=s;st.stage='discard';st.drawn=null;st.kongDraw=false;st.ts=now;st.deadline=now+TURN_MS;return}
+  {const t=L.tile,n=+t[1],su=t[0],seq=sortT(tl.concat(t)).map(x=>+x[1]),ban=[t];if(n===seq[0]&&n+3<=9)ban.push(su+(n+3));if(n===seq[2]&&n-3>=1)ban.push(su+(n-3));st.ban={seat:s,tiles:ban}}addLog(st,[s,'吃 '+tname(L.tile)]);st.turn=s;st.stage='discard';st.drawn=null;st.kongDraw=false;st.repDraw=false;st.ts=now;st.deadline=now+TURN_MS;return}
  nextTurn(st,now)}
 function resolveRob(st,now){const{resp,rob}=st.claims,ws=[1,2,3].map(i=>(rob.seat+i)%4).filter(s=>resp[s]&&resp[s].k==='win');st.claims=null;
  if(ws.length){rm(st.hands[rob.seat],rob.tile);return ronWin(st,ws.length===3?ws:[ws[0]],rob.tile,rob.seat,now)}doAddKong(st,rob.seat,rob.tile,now)}
 const claimTile=st=>st.stage==='rob'?st.claims.rob.tile:st.last.tile;
 function step(st,seat,a,now){if(st.phase!=='play'||seat<0||!a)return'x';
  if(st.stage==='discard'){if(seat!==st.turn)return'x';const h=st.hands[seat];
-  if(a.type==='discard'){if(!h.includes(a.tile)||!canDiscard(st,seat,a.tile))return'x';st.ban=null;rm(h,a.tile);const fr=a.tile===YJ;(fr?st.front:st.discards)[seat].push(a.tile);st.nd[seat]++;st.last={seat,tile:a.tile,front:fr};st.kongDraw=false;st.drawn=null;addLog(st,[seat,'打出 '+tname(a.tile)]);
+  if(a.type==='discard'){if(!h.includes(a.tile)||!canDiscard(st,seat,a.tile))return'x';st.ban=null;rm(h,a.tile);const fr=a.tile===YJ;(fr?st.front:st.discards)[seat].push(a.tile);st.nd[seat]++;st.last={seat,tile:a.tile,front:fr};st.kongDraw=false;st.repDraw=false;st.drawn=null;addLog(st,[seat,'打出 '+tname(a.tile)]);
    const opts={};for(let i=1;i<4;i++){const o=(seat+i)%4,r=claimOpts(st,o,a.tile,seat);if(r)opts[o]=r}
    if(Object.keys(opts).length){st.stage='claim';st.claims={opts,resp:{}};st.ts=now;st.deadline=now+CLAIM_MS}else nextTurn(st,now);return null}
   if(a.type==='win'){if(!canDeclareSelf(st,seat))return'x';if(!canWin(h,st.melds[seat].length)){zha(st,seat,null);return null}
@@ -783,7 +791,7 @@ function lobbyStep(st,uid,isHost,a,now){const seats=st.seats,mine=seats.findInde
   case'restart':if(isHost&&st.phase==='over'){startPick(st,now);return true}return false}
  return false}
 /*END*/
-if(typeof module!=='undefined')module.exports={pickView,startPick,pickRoll,pickGrab,pickTick,newGame,lobbyStep,step,hostTick,nextHand,startHand,canWin,scoreHand,settle,yjOwn,price,flowerKongs,nearWait};
+if(typeof module!=='undefined')module.exports={drawTile,addFlower,pickView,startPick,pickRoll,pickGrab,pickTick,newGame,lobbyStep,step,hostTick,nextHand,startHand,canWin,scoreHand,settle,yjOwn,price,flowerKongs,nearWait};
 /*APP*/
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -908,9 +916,9 @@ function rRecv(buf){const u=new Uint8Array(buf);if(u.length<16)return;let vid=''
  const pcm=u.subarray(6),sr=c.sampleRate,ratio=sr/RSR,n=Math.floor(pcm.length*ratio),abuf=c.createBuffer(1,n,sr),d=abuf.getChannelData(0);let pk=0;
  for(let i=0;i<n;i++){const x=i/ratio,j=Math.floor(x),f=x-j,a=MU[pcm[j]],b=MU[pcm[Math.min(pcm.length-1,j+1)]];const y=a+(b-a)*f;d[i]=y;if(y>pk)pk=y;else if(-y>pk)pk=-y}
  const st=R.play[vid]||(R.play[vid]={t:0}),now=c.currentTime;if(st.t<now+0.02)st.t=now+0.12;if(st.t>now+0.7)return;
- const src=c.createBufferSource();src.buffer=abuf;src.connect(c.destination);src.start(st.t);st.t+=abuf.duration;if(pk>0.05)R.rx[vid]=Date.now()}
+ const src=c.createBufferSource();src.buffer=abuf;src.connect(OUT(c));src.start(st.t);st.t+=abuf.duration;if(pk>0.05)R.rx[vid]=Date.now()}
 function vApply(){const t=vTrack();for(const P of V.pcs.values())if(P.sender)P.sender.replaceTrack(t).catch(()=>{})}
-function vUnlock(){if(actx&&actx.state!=='running')ac();for(const P of V.pcs.values())if(P.audio&&P.audio.paused&&P.audio.srcObject)P.audio.play().catch(()=>{})}
+function vUnlock(){if(actx&&actx.state!=='running')ac();if(actx&&actx.__el&&actx.__el.paused)actx.__el.play().catch(()=>{});for(const P of V.pcs.values())if(P.audio&&P.audio.paused&&P.audio.srcObject)P.audio.play().catch(()=>{})}
 async function vToggle(){if(local)return toast('单机练习没有语音');if(!vOK())return toast('这个浏览器不支持语音，请用 Chrome 或 Safari');if(V.busy)return;vUnlock();
  if(V.mic){V.mic=false;rStop();if(V.stream){V.stream.getTracks().forEach(t=>t.stop());V.stream=null}V.me=null;vApply();wsend({t:'mic',on:false});vUI();return}
  V.busy=true;vUI();try{V.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});V.mic=true;vApply();ac();V.me=vAn(V.stream);rStart();setTimeout(ac,300);setTimeout(ac,1200);wsend({t:'mic',on:true});toast('麦克风已打开，房间里的人都听得到你')}
@@ -1004,13 +1012,16 @@ const AVATARS=[
 function avatar(i,bot){return`<svg viewBox="0 0 120 130">${AVATARS[i%4]}${bot?'<rect x="2" y="104" width="24" height="16" rx="4" fill="#fff" stroke="#c8231b"/><text x="14" y="116" font-size="10" text-anchor="middle" fill="#c8231b" font-weight="700">AI</text>':''}</svg>`}
 /* ---------- 声音 ---------- */
 let actx=null,sndMode=0,sndReady=false;try{sndMode=+(localStorage.getItem('mj_snd')||0)||0}catch(e){}
+/* iPad/iPhone 开麦时，网页音效直接播会没声音；改成跟别人的语音一样，经一个 <audio> 播放 */
+function OUT(a){if(!(WK&&V.mic))return a.destination;try{if(!a.__md){a.__md=a.createMediaStreamDestination();const el=document.createElement('audio');el.autoplay=true;el.setAttribute('playsinline','');el.style.display='none';el.srcObject=a.__md.stream;document.body.appendChild(el);a.__el=el}
+ if(a.__el.paused)a.__el.play().catch(()=>{});return a.__md}catch(e){return a.destination}}
 function ac(){if(!actx){try{actx=new(window.AudioContext||window.webkitAudioContext)();
   /* iPad/iPhone 开麦后声音系统会被切换，状态变成 interrupted，要再叫醒一次，否则测不到音量、转发也会是没声音 */
   actx.onstatechange=()=>{if(actx.state!=='running'&&actx.state!=='closed'&&(V.mic||V.pcs.size))try{actx.resume().catch(()=>{})}catch(e){}}}catch(e){}}
  try{if(actx&&actx.state!=='running'&&actx.state!=='closed')actx.resume().catch(()=>{})}catch(e){}return actx}
 let primed=false,quiet=false;document.addEventListener('pointerdown',()=>{ac();sndReady=true});
-function tone(f,d,type='sine',vol=.2,when=0,slide=0){const a=ac();if(!a||sndMode===2)return;const t=a.currentTime+when,o=a.createOscillator(),g=a.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(slide,t+d);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.006);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g).connect(a.destination);o.start(t);o.stop(t+d+.03)}
-function noise(d,vol,when=0,freq=2500){const a=ac();if(!a||sndMode===2)return;const t=a.currentTime+when,b=a.createBuffer(1,Math.floor(a.sampleRate*d),a.sampleRate),c=b.getChannelData(0);for(let i=0;i<c.length;i++)c[i]=(Math.random()*2-1)*Math.pow(1-i/c.length,5);const sr=a.createBufferSource();sr.buffer=b;const fl=a.createBiquadFilter();fl.type='bandpass';fl.frequency.value=freq;fl.Q.value=1.4;const g=a.createGain();g.gain.value=vol;sr.connect(fl).connect(g).connect(a.destination);sr.start(t)}
+function tone(f,d,type='sine',vol=.2,when=0,slide=0){const a=ac();if(!a||sndMode===2)return;const t=a.currentTime+when,o=a.createOscillator(),g=a.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(slide,t+d);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.006);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g).connect(OUT(a));o.start(t);o.stop(t+d+.03)}
+function noise(d,vol,when=0,freq=2500){const a=ac();if(!a||sndMode===2)return;const t=a.currentTime+when,b=a.createBuffer(1,Math.floor(a.sampleRate*d),a.sampleRate),c=b.getChannelData(0);for(let i=0;i<c.length;i++)c[i]=(Math.random()*2-1)*Math.pow(1-i/c.length,5);const sr=a.createBufferSource();sr.buffer=b;const fl=a.createBiquadFilter();fl.type='bandpass';fl.frequency.value=freq;fl.Q.value=1.4;const g=a.createGain();g.gain.value=vol;sr.connect(fl).connect(g).connect(OUT(a));sr.start(t)}
 const SFX={pick:()=>{noise(.03,.5,0,4200);tone(1500,.04,'triangle',.08)},unpick:()=>{noise(.03,.35,0,3000);tone(1100,.04,'triangle',.06)},slam:()=>{noise(.12,1.6,0,900);noise(.06,.9,0,2400);tone(180,.12,'sine',.35,0,90)},tock:()=>{noise(.09,1.1,0,1700);tone(1150,.05,'triangle',.12)},draw:()=>noise(.05,.5,0,3800),
  claim:()=>{tone(660,.16,'triangle',.25);tone(990,.28,'triangle',.2,.08)},kong:()=>[523,659,784,1047].forEach((f,i)=>tone(f,.28,'triangle',.18,i*.06)),
  flower:()=>{tone(1047,.16,'sine',.13);tone(1568,.24,'sine',.11,.08)},
@@ -1025,7 +1036,7 @@ const VBUF={};let vSrc=null;
 function loadVoices(){const a=ac();if(!a||loadVoices.done)return;loadVoices.done=1;for(const k in VOICE){try{const bin=atob(VOICE[k]),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);a.decodeAudioData(u.buffer).then(b=>{VBUF[k]=b}).catch(()=>{})}catch(e){}}}
 document.addEventListener('pointerdown',()=>loadVoices());
 function speak(t){if(!sndReady||quiet||sndMode!==0)return;const a=ac(),b=VBUF[t];
- if(a&&b){try{if(vSrc)vSrc.stop()}catch(e){}const s=a.createBufferSource(),g=a.createGain();g.gain.value=1.3;s.buffer=b;s.connect(g).connect(a.destination);s.start();vSrc=s;return}
+ if(a&&b){try{if(vSrc)vSrc.stop()}catch(e){}const s=a.createBufferSource(),g=a.createGain();g.gain.value=1.3;s.buffer=b;s.connect(g).connect(OUT(a));s.start();vSrc=s;return}
  speakLocal(TILE_RE.test(t)?tname(t):t)}
 function speakLocal(t){try{const ss=speechSynthesis;if(spQ>2){ss.cancel();spQ=0}const u=new SpeechSynthesisUtterance(t);u.lang='zh-CN';if(zhVoice)u.voice=zhVoice;u.rate=1.25;u.onend=u.onerror=()=>{spQ=Math.max(0,spQ-1)};spQ++;ss.resume();ss.speak(u)}catch(e){}}
 const SNDL=['声音','音效','静音'];
@@ -1080,7 +1091,7 @@ function qfBlock(st,ms){const el=$('qfb');if(!el)return;const w=st.wind|0,r=(3-m
 /* （旧）名牌旁的小圈风牌 */
 function qfI(st){const w=st.wind|0;return`<span class="qf q${w}" title="现在是${'东南西北'[w]}风圈"><b>${'東南西北'[w]}</b></span>`}
 function plate(st,s){return`${micI(st.seats[s])}<span class="wb">${'东南西北'[(s-st.dealer+4)%4]}</span>${s===st.dealer?'<span class="zb">庄</span>':''}<span class="nm">${esc(seatName(st,s))}</span><span class="sc">${st.scores[s]}</span>`}
-function sayFor(st,s){const L=Array.isArray(st.log)?st.log:[];for(let k=L.length-1;k>=0;k--){const e=L[k];if(!Array.isArray(e)||e[0]!==s)continue;const m=String(e[1]);const w=m.startsWith('碰')?'碰':m.startsWith('吃')?'吃':m.includes('杠')?'杠':m.startsWith('补花')?'补花':m.startsWith('自摸')?'自摸':m.startsWith('胡')?'胡':m.startsWith('诈胡')?'诈胡':null;if(!w)return'';const key=st.handNo+':'+k+':'+m;if(lastSay[s]===key)return'';if(k<L.length-2)return'';lastSay[s]=key;if(w==='补花'){sfx('flower');speak('补花')}else if(w==='杠'){sfx('kong');speak('杠')}else if(w==='碰'||w==='吃'){sfx('claim');speak(w)}return`<span class="say">${w}!</span>`}return''}
+function sayFor(st,s){const L=Array.isArray(st.log)?st.log:[];for(let k=L.length-1;k>=0;k--){const e=L[k];if(!Array.isArray(e)||e[0]!==s)continue;const m=String(e[1]);const w=m.startsWith('花杠')?'花杠':m.startsWith('碰')?'碰':m.startsWith('吃')?'吃':m.includes('杠')?'杠':m.startsWith('补花')?'补花':m.startsWith('自摸')?'自摸':m.startsWith('胡')?'胡':m.startsWith('诈胡')?'诈胡':null;if(!w)return'';const key=st.handNo+':'+k+':'+m;if(lastSay[s]===key)return'';if(k<L.length-2)return'';lastSay[s]=key;if(w==='补花'){sfx('flower');speak('补花')}else if(w==='杠'||w==='花杠'){sfx('kong');speak('杠')}else if(w==='碰'||w==='吃'){sfx('claim');speak(w)}return`<span class="say">${w}!</span>`}return''}
 function renderGame(st){quiet=!primed;try{renderGame2(st)}finally{primed=true;quiet=false}}
 function renderGame2(st){if(!HIST_REMOTE||local)renderHist();{const bd=document.querySelector('#game .board');if(bd&&st.discards){const d=Math.max(...st.discards.map(x=>x.length)),m=Math.max(...st.melds.map(x=>x.length)),fl=Math.max(...st.flowers.map((x,i)=>x.length+((st.front&&st.front[i])||[]).length));const k=d>30||(m>3&&fl>6)?.8:(d>24||m>3||fl>6)?.88:1;if(bd.style.getPropertyValue('--k')!==String(k))bd.style.setProperty('--k',k)}}{const me=mySeat();if(me>=0&&st.phase==='play'){const fc=st.flowers[me].length;if(prevFl.h===st.handNo&&fc>prevFl.n&&Date.now()>introUntil){flAnim={t0:Date.now(),list:st.flowers[me].slice(prevFl.n)};const n=flAnim.list.length,rr=()=>{const s2=cur();if(s2&&view==='game')renderGame(s2)};for(let k=0;k<n;k++){setTimeout(rr,k*FL_MS+360);setTimeout(rr,k*FL_MS+FL_OUT+10);setTimeout(rr,(k+1)*FL_MS+15)}}prevFl={h:st.handNo,n:fc}}}if(st.phase==='play'&&st.handNo&&(st.nd||[]).every(x=>!x)&&!st.anyMeld&&once('intro',st.handNo))playIntro();const me=mySeat(),ms=Math.max(0,me),end=st.phase!=='play',L=st.last;
  for(let r=0;r<4;r++){const s=(ms+r)%4;
@@ -1146,7 +1157,7 @@ function renderOv(st){const ov=$('ov');const fin=st.phase==='over';if(!(st.phase
   if(non.length>1)h+=`<p style="font-size:13px;margin:2px 0 6px;color:#555">没胡的人对账：${det(r.yj,'张')}</p>`}
  {const ks=[0,1,2,3].map(x=>{const f=flowerKongs(st.flowers[x]),mk=st.melds[x].filter(m=>m.k==='kong').length,ak=st.melds[x].filter(m=>m.k==='akong').length;return{x,mk,ak,fa:f.ak,fm:f.mk,p:mk*2+ak*4+f.ak*4+f.mk*2}}).filter(o=>o.p);
   if(ks.length)h+=`<p style="font-size:14px;margin:6px 0"><b>杠</b>（每个杠向另外三家各收）：${ks.map(o=>`${nm(o.x)} ${[o.mk?'明杠×'+o.mk:'',o.ak?'暗杠×'+o.ak:'',o.fa?'花暗杠×'+o.fa:'',o.fm?'花明杠×'+o.fm:''].filter(Boolean).join('、')} = ${o.p} 分，另外三家各付 ${o.p}，共收 ${o.p*3}`).join('；')}</p>`}
- if(r.nt&&non.length>1)h+=`<p style="font-size:14px;margin:6px 0"><b>台分</b>（没胡的人每台 1 分，互相对账）：${det(r.nt,'台')}</p>`;
+ if(r.nt&&non.length>1)h+=`<p style="font-size:14px;margin:6px 0"><b>台分</b>（没胡的人每台 1 分，互相对账）：${det(r.nt,'台')}${r.ntw?'<br><span style="color:#6b604a">台从哪里来：'+non.map(x=>nm(x)+' '+((r.ntw[x]||[]).length?r.ntw[x].map(esc).join('、'):'没有台')).join('；')+'</span>':''}</p>`;
  h+=`<div class="row">${own()?'<button class="hot" data-a="next">下一局</button>':'<span>等待房主开始下一局（30 秒后自动开始）…</span>'}<button class="alt" data-a="peek">看看牌桌</button><button class="alt" data-a="hist">历史记录</button></div>`;
  $('ovBox').innerHTML=h;ov.classList.remove('hide')}
 function updTimer(){const st=cur(),el=$('iTurn');if(!st||view!=='game')return;
