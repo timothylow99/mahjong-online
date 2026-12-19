@@ -483,6 +483,16 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
 .hd .sett{font-size:13px}
 @media (max-width:600px){.histbox{padding:12px}.hhead h3{font-size:18px}.hw .tiles{--tw:24px}.hsum table{font-size:13px}.hsum th,.hsum td{padding:5px 3px}.hrow summary{grid-template-columns:auto minmax(0,1fr)}.hr{grid-column:1/-1}}
 @media (orientation:portrait) and (max-width:600px){#gHist{display:none}}
+
+/* 自己的「补花/碰/吃」提示：放在手牌上方，不再被屏幕底部切掉一半 */
+.mybar .say{top:auto;bottom:calc(100% + var(--hh) + 14px)}
+.mybar{height:34px;font-size:15px}.myhand{bottom:34px}
+.gacts{bottom:calc(var(--hh) + 48px)}
+@media (orientation:landscape) and (max-height:520px){.gacts{bottom:calc(var(--hh) + 46px)}}
+@media (orientation:portrait) and (max-width:600px){.mybar .say{bottom:calc(100% + var(--hh) + 92px)}}
+@media (orientation:portrait) and (max-width:600px){.persp{bottom:calc(var(--hh) + 118px)}.gacts{bottom:calc(var(--hh) + 48px)}}
+@media (orientation:portrait) and (min-width:601px){.chatfab{bottom:calc(var(--hh) + 220px)}.chatp{bottom:calc(var(--hh) + 220px + min(58px,12vh) + 8px)}}
+@media (orientation:landscape) and (max-height:520px){.ico{width:38px;height:38px;font-size:10px;border-radius:10px}.ico svg{width:17px;height:17px}.hud{gap:5px}}
 </style>
 <section id="game" class="hide" style="--hh:min(calc((100vw - 24px)/15.3*1.34),94px,14.74vh)">
  <svg class="scene" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
@@ -680,6 +690,10 @@ function ronWin(st,ws,tile,from,now){const list=ws.map((w,i)=>{const tiles=st.ha
 function takeLast(st){const L=st.last;(L.front?st.front[L.seat]:st.discards[L.seat]).pop()}
 function doAddKong(st,s,t,now){const m=st.melds[s].find(m=>m.k==='pung'&&m.tiles[0]===t);if(m.kept){rm(st.front[m.from],YJ);m.kept=false}rm(st.hands[s],t);m.k='kong';m.added=true;m.tiles.push(t);st.anyMeld=true;addLog(st,[s,'加杠 '+tname(t)]);
  const d=drawTile(st,s,true);if(d===null)return exhaust(st);st.stage='discard';st.drawn=d;st.kongDraw=true;st.ts=now;st.deadline=now+TURN_MS;checkEight(st,s,now)}
+/* 优先级：胡 > 碰/杠 > 吃。已经有人选了某个动作，而还没决定的人都不可能比他优先，就马上结算，不用等（例如碰的人不用等吃的人） */
+const CR={win:3,pung:2,kong:2,chow:1,pass:0};
+function claimDecided(c){let best=0;for(const k in c.resp)best=Math.max(best,CR[c.resp[k].k]||0);if(!best)return false;
+ for(const k in c.opts){if(c.resp[k])continue;const o=c.opts[k],p=o.win?3:(o.pung||o.kong)?2:o.chows?1:0;if(p>=best)return false}return true}
 function resolve(st,now){const{resp}=st.claims,L=st.last,order=[1,2,3].map(i=>(L.seat+i)%4).filter(s=>resp[s]);st.claims=null;
  const ws=order.filter(s=>resp[s].k==='win');if(ws.length){takeLast(st);return ronWin(st,ws.length===3?ws:[ws[0]],L.tile,L.seat,now)}
  let s=order.find(s=>resp[s].k==='pung'||resp[s].k==='kong');
@@ -712,7 +726,7 @@ function step(st,seat,a,now){if(st.phase!=='play'||seat<0||!a)return'x';
   else if(!rob&&((k==='pung'&&o.pung)||(k==='kong'&&o.kong)))c.resp[seat]={k};
   else if(!rob&&k==='chow'&&o.chows){const ch=o.chows.find(x=>Array.isArray(a.tiles)&&x[0]===a.tiles[0]&&x[1]===a.tiles[1]);if(!ch)return'x';c.resp[seat]={k,tiles:ch}}
   else return'x';
-  if(Object.keys(c.opts).every(s=>c.resp[s]))(rob?resolveRob:resolve)(st,now);return null}
+  if(Object.keys(c.opts).every(s=>c.resp[s])||(!rob&&claimDecided(c)))(rob?resolveRob:resolve)(st,now);return null}
  return'x'}
 /* ---- 电脑 ---- */
 function keepVal(h,t,st,s){let v=(cnt(h,t)-1)*4;if(t===YJ)v+=1.5;if(t[0]==='z'){if(hval(st,s,+t[1]))v+=1;return v}
@@ -1034,12 +1048,13 @@ function playIntro(){const g=$('game'),bd=g.querySelector('.board'),st=cur(),me0
  setTimeout(()=>{$('itxt').textContent='掷骰子';d.classList.add('roll');sfx('dice')},2400);
  /* 骰子点数：庄家算 1，逆时针数到第几家，从那家门前（右手边）数第几墩开始拿 */
  const wAbs=((st?st.dealer:0)+(sum-1))%4,wRel=(wAbs-me+4)%4;
- const ring=[];for(let r=0;r<4;r++){const w=W.querySelectorAll('.w'+r+' .ws');for(let k=17;k>=0;k--)ring.push(w[k])}
- let pos=(wRel*18+sum)%72;
- setTimeout(()=>{$('itxt').innerHTML=`骰子 ${sum} 点 · 从<em>${wAbs===me0?'你':nm(wAbs)}</em>门前第 ${sum} 墩开始拿牌`;W.querySelector('.w'+wRel).classList.add('pick');for(let j=0;j<sum;j++){const e=ring[wRel*18+j];e&&e.classList.add('skip')}ring[pos]&&ring[pos].classList.add('start');sfx('ding')},3050);
+ /* 牌墙顺时针连成一圈：自己 → 上家(左) → 对家 → 下家(右)；每面墙都从那家的右手边往左数 */
+ const RO=[0,3,2,1],ring=[];for(const r of RO){const w=W.querySelectorAll('.w'+r+' .ws');for(let k=17;k>=0;k--)ring.push(w[k])}
+ const wIdx=RO.indexOf(wRel);let pos=(wIdx*18+sum)%72,half=null;
+ setTimeout(()=>{$('itxt').innerHTML=`骰子 ${sum} 点 · 从<em>${wAbs===me0?'你':nm(wAbs)}</em>门前第 ${sum} 墩开始拿牌`;W.querySelector('.w'+wRel).classList.add('pick');for(let j=0;j<sum;j++){const e=ring[wIdx*18+j];e&&e.classList.add('skip')}ring[pos]&&ring[pos].classList.add('start');sfx('ding')},3050);
  setTimeout(()=>{$('itxt').textContent='发牌';d.classList.add('dealt');const dr=st?((st.dealer-me+4)%4):0;
   const takes=[];for(let rd=0;rd<4;rd++)for(let p=0;p<4;p++)takes.push({r:(dr+p)%4,n:rd<3?4:1});
-  takes.forEach((t,i)=>setTimeout(()=>{const k=t.n===4?2:1;for(let j=0;j<k;j++){const e=ring[(pos+j)%72];e&&e.classList.add(t.n===4||j===0?'gone':'half')}pos=(pos+k)%72;sfx('deal');
+  takes.forEach((t,i)=>setTimeout(()=>{if(t.n===4){for(let j=0;j<2;j++){const e=ring[(pos+j)%72];e&&e.classList.add('gone')}pos=(pos+2)%72}else if(half){half.classList.add('gone');half=null;pos=(pos+1)%72}else{half=ring[pos%72];half&&half.classList.add('half')}sfx('deal');
    if(t.r===0)give(t.n);if(i===takes.length-1)setTimeout(()=>give(99),150)},i*105))},4000);
  setTimeout(()=>{if(!myFl.length)return;$('itxt').textContent='补花';dh.querySelectorAll('.flw').forEach((e,i)=>setTimeout(()=>{e.classList.add('fout');sfx('flower');if(i===0)speak('补花')},i*160))},5950);
  setTimeout(()=>{if(!myFl.length)return;dh.querySelectorAll('.flw').forEach(e=>e.remove());repl.forEach((x,i)=>setTimeout(()=>{dh.insertAdjacentHTML('beforeend',x.replace('class="tl','class="tl drop'));sfx('deal')},i*120))},6550);
@@ -1097,7 +1112,7 @@ function renderBar(st){const s=mySeat();let h='';
   else if((st.stage==='claim'||st.stage==='rob')&&st.claims.opts[s]&&!st.claims.resp[s]){const o=st.claims.opts[s],rb=st.stage==='rob';
    h+=rb?`<span class="hint">${esc(seatName(st,st.claims.rob.seat))} 要加杠 ${tile(st.claims.rob.tile)}</span>`:`<span class="hint">${esc(seatName(st,st.last.seat))} 打出 ${tile(st.last.tile)}</span>`;
    (o.chows||[]).forEach((c,i)=>h+=`<button class="b-chow long" data-a="chow" data-i="${i}">吃 ${c.map(x=>tile(x)).join('')}</button>`);if(o.pung)h+='<button class="b-pung" data-a="pung">碰</button>';if(o.kong)h+='<button class="b-kong" data-a="kong">杠</button>';if(o.win)h+='<button class="b-win" data-a="win">胡</button>';h+='<button class="b-pass" data-a="pass">过</button>'}
-  else if((st.stage==='claim'||st.stage==='rob')&&st.claims.resp[s])h+='<span class="hint">等待其他玩家决定…</span>';
+  else if((st.stage==='claim'||st.stage==='rob')&&st.claims.resp[s]){const k=st.claims.resp[s].k;h+=`<span class="hint">${k==='chow'?'你选了吃，碰和胡的人优先，等他们决定…':k==='pung'||k==='kong'?'你选了'+(k==='kong'?'杠':'碰')+'，胡的人优先，等他们决定…':k==='win'?'等待其他人决定…':'已过，等待其他玩家决定…'}</span>`}
 }
  if(st.phase==='end'||st.phase==='over')h+='<button class="b-soft" data-a="res">查看结算</button>'+(own()?(st.phase==='end'?'<button class="b-soft" data-a="next">下一局</button>':'<button class="b-soft" data-a="restart">再来一场</button>'):'');
  if(s<0&&st.phase!=='lobby')h+='<span class="hint">你在观战</span>';
