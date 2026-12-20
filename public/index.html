@@ -93,7 +93,7 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
  <div class="row" style="align-items:center"><span class="bigcode" id="lbCode"></span><button class="alt" id="btnCopy">复制邀请链接</button></div>
  <div class="row pwrow" id="lbPw"></div>
  <div class="seats" id="seats"></div>
- <div class="row"><button class="hot" id="btnStart">开始游戏</button><button class="alt" id="btnFill">空位全部加电脑</button><button class="alt" id="btnStand">离座</button></div>
+ <div class="row"><button class="hot" id="btnStart">开始游戏</button><button class="alt" id="btnFill">空位全部加电脑</button><button class="alt" id="btnStand">离座</button><div class="specroom" id="specRoom" hidden></div></div>
  <p class="net" id="lbMsg"></p>
 </section>
 <div id="pwDlg" class="pwdlg hide" role="dialog" aria-modal="true" aria-labelledby="pwT"><div class="pwbox"><h3 id="pwT">输入房间密码</h3><p id="pwMsg"></p><input id="inPwJoin" class="pin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••" aria-label="4 位数字密码"><div class="row"><button class="alt" id="pwCancel">取消</button><button class="hot" id="pwOk">进入</button></div><button class="pwnone" id="pwNone" hidden>不需要密码，直接创建</button></div></div>
@@ -517,7 +517,8 @@ body{padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-ri
 @media (prefers-reduced-motion:reduce){.av svg{animation:none}}
 
 /* Fancy：首页/房间页的质感 */
-body{background:radial-gradient(ellipse at 50% 0%,rgba(255,214,140,.16),transparent 55%),radial-gradient(ellipse at 50% 30%,#14603f,#072a1b 75%) fixed}
+html{background:#072a1b}
+body{min-height:100vh;background:radial-gradient(ellipse at 50% 0%,rgba(255,214,140,.16),transparent 55%) no-repeat,radial-gradient(ellipse at 50% 30%,#14603f,#072a1b 75%) no-repeat;background-size:100% 100vh,100% 100vh;background-color:#072a1b}
 .top{background:linear-gradient(#3a1a0a,#1c0b04);border-bottom:3px solid #e8b04a;box-shadow:0 4px 14px rgba(0,0,0,.35)}
 .card,.seat,.pkc{background:linear-gradient(160deg,rgba(0,0,0,.18),rgba(0,0,0,.38));border:1px solid rgba(232,176,74,.45);box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 8px 18px rgba(0,0,0,.25)}
 button.hot{background:linear-gradient(#e2463a,#a8160f);border:1.5px solid #f0c46a;box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 4px 10px rgba(0,0,0,.3)}
@@ -535,6 +536,19 @@ button.hot{background:linear-gradient(#e2463a,#a8160f);border:1.5px solid #f0c46
 .spechand{display:flex;align-items:flex-end;justify-content:center;gap:2px}
 @media (max-width:600px){#iSpec{font-size:11px;padding:2px 7px}.hud.l:has(#iSpec:not([hidden])){flex-direction:column;align-items:flex-start;gap:4px}}
 @media (orientation:landscape) and (max-height:520px){#iSpec{font-size:11px;padding:2px 7px}}
+
+/* 等人房间里的观战室 */
+.specroom{margin-top:18px;padding:14px 16px 4px;border-radius:16px;background:linear-gradient(160deg,rgba(0,0,0,.22),rgba(0,0,0,.4));border:1px dashed rgba(232,176,74,.55)}
+.specroom[hidden]{display:none}
+.row>.specroom{flex:1 1 100%}
+.row:has(>.specroom){align-items:center}
+#lbMsg.warn{color:#ffb4a8;font-weight:700}
+.specroom .srh{font-family:"Noto Serif SC",serif;font-weight:900;font-size:20px;color:#ffe9b0;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.specroom .srh span{color:#f0c46a}.specroom .srh small{font-family:inherit;font-weight:400;font-size:13px;color:var(--mute)}
+.specroom .srs{margin:12px 0}
+.specroom .sps .w{font-size:26px}
+@media (max-width:600px){.specroom{display:flex;align-items:center;gap:8px;margin-top:2px;padding:2px 8px;line-height:1.2}.specroom .srh{font-size:14px;flex:none;gap:4px}.specroom .srh small{display:none}.specroom .srs{flex:1;margin:0!important;gap:6px}.specroom .sps{padding:0 8px;height:28px;box-sizing:border-box;min-height:0;display:flex;flex-wrap:nowrap;gap:6px;border-radius:10px}.specroom .sps .w{font-size:14px;width:auto}.specroom .sps .nm{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.specroom .sps button{padding:2px 8px;font-size:12px;min-height:0}}
+@media (orientation:landscape) and (max-height:520px){.row>.specroom{flex:1 1 260px;margin-top:0}.specroom .sps{flex-direction:row;align-items:center}.specroom{display:flex;align-items:center;gap:8px;margin-top:2px;padding:2px 8px;line-height:1.2}.specroom .srh{font-size:14px;flex:none;gap:4px}.specroom .srh small{display:none}.specroom .srs{flex:1;margin:0!important;gap:6px}.specroom .sps{padding:0 8px;height:28px;box-sizing:border-box;min-height:0;display:flex;flex-wrap:nowrap;gap:6px;border-radius:10px}.specroom .sps .w{font-size:14px;width:auto}.specroom .sps .nm{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.specroom .sps button{padding:2px 8px;font-size:12px;min-height:0}}
 </style>
 <section id="game" class="hide" style="--hh:min(calc((100vw - 24px)/15.3*1.34),94px,14.74vh)">
  <svg class="scene" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><defs>
@@ -979,6 +993,7 @@ const cur=()=>isHost?hostSt:roomSt;
 const mySeat=()=>{const st=cur();return st?st.seats.findIndex(x=>x&&x.uid===myId()):-1};
 /* 观战：没座位的人从 specSeat 这一家的角度看（看不到任何人的手牌），可以换视角 */
 let specSeat=0;const vSeat=()=>{const m=mySeat();return m>=0?m:specSeat};
+const specVs=()=>{const st=cur();if(local||!st||!st.seats)return[];return Object.keys(names).filter(v=>online[v]&&!st.seats.some(x=>x&&x.uid===v))};
 const specList=()=>{const st=cur();if(local||!st||!st.seats)return[];return Object.keys(names).filter(v=>online[v]&&!st.seats.some(x=>x&&x.uid===v)).map(v=>names[v]||'玩家')};
 const LOBBY=['sit','stand','addAI','clear','start','next','restart','chat','roll','grab'];
 const CHAT=['快一点啦！','会不会打牌哦？','放枪！','又是你放枪！','运气也太好了吧！','我要胡了！','不要碰我的牌！','手气太差了！','哈哈哈哈！','再来一局！'];
@@ -1174,7 +1189,12 @@ function renderLobby(st){$('lbCode').textContent=code;const ms=mySeat(),hid=loca
  else lp.innerHTML=roomLocked?'<span class="pwlab">这个房间有密码</span>':'';
  $('seats').innerHTML=st.seats.map((x,i)=>`<div class="seat"><span class="w">${'东南西北'[i]}</span><span class="nm ${x?'':'empty'}">${esc(seatName(st,i))}${x&&x.uid&&x.uid===hid?' · 房主':''}${micI(x)}</span>${!x&&ms<0?`<button data-a="sit" data-s="${i}">坐这里</button>`:''}${!x&&isHost?`<button class="alt" data-a="addAI" data-s="${i}">加电脑</button>`:''}${x&&isHost&&x.uid!==myId()?`<button class="alt" data-a="clear" data-s="${i}">移除</button>`:''}</div>`).join('');
  const full=st.seats.every(Boolean);$('btnStart').hidden=!isHost;$('btnStart').disabled=!full;$('btnFill').hidden=!isHost||full;$('btnStand').hidden=ms<0||isHost;
- const sp=specList();$('lbMsg').textContent=(isHost?(full?'人齐了，可以开始。':'等待朋友入座，或给空位加电脑。'):ms<0?(full?'位子坐满了，你在观战室（最多 2 人），开始后可以旁观。':'选一个空位坐下；不坐就待在观战室（最多 2 人）。'):'等待房主开始游戏…')+(sp.length?`　👀 观战室 ${sp.length}/2：${sp.join('、')}`:'')}
+ {const nv=specVs().length,over=ms<0&&specVs().indexOf(meV)>=2;
+ $('lbMsg').textContent=over?'观战室满了（最多 2 人），请选一个空位坐下。':isHost?(full?(nv>2?`有 ${nv} 个人没坐下，观战室最多 2 人，请多出来的人先坐下或离开。`:'人齐了，可以开始。'):'等待朋友入座，或给空位加电脑。'):ms<0?(full?'位子坐满了，你在观战室，开局后可以旁观。':'选一个空位坐下；不坐就待在观战室。'):'等待房主开始游戏…';
+ $('lbMsg').classList.toggle('warn',over||(isHost&&nv>2))}
+ /* 观战室：两个位子，没坐下的人自动在这里；坐着的人（房主除外）可以按「去观战」 */
+ {const sr=$('specRoom');if(sr){if(local){sr.hidden=true}else{const vs=specVs().slice(0,2),canGo=ms>=0&&!isHost&&vs.length<2;sr.hidden=false;
+  sr.innerHTML=`<div class="srh">👀 观战室 <span>${vs.length}/2</span><small>开局后只看得到打出来的牌，看不到手牌</small></div><div class="seats srs">`+[0,1].map(i=>{const v=vs[i];return`<div class="seat sps"><span class="w">👀</span><span class="nm ${v?'':'empty'}">${v?esc(names[v]||'玩家')+(v===meV?'（你）':''):'空位'}</span>${!v&&canGo&&i===vs.length?'<button class="alt" data-a="stand">去观战</button>':''}</div>`}).join('')+'</div>'}}}}
 function meldsHTML(st,s){return st.melds[s].map(m=>{let sd=false;return`<span class="meld">${m.tiles.map((t,i)=>m.k==='akong'&&(i===0||i===3)?back:tile(t,!sd&&m.taken===t&&(t===YJ||m.kept)?(sd=true,m.kept?'side ghost':'side'):'')).join('')}</span>`}).join('')}
 const SK='#f8d6b4',CK='<ellipse cx="42" cy="72" rx="6" ry="3.5" fill="#f28b82" opacity=".6"/><ellipse cx="78" cy="72" rx="6" ry="3.5" fill="#f28b82" opacity=".6"/>',HAPPY='<path d="M45 61q5-6 10 0M65 61q5-6 10 0" stroke="#2a1a10" stroke-width="3" fill="none" stroke-linecap="round"/>';
 const AVATARS=AV3;
@@ -1365,7 +1385,7 @@ $('hand').addEventListener('click',e=>{const t=e.target.closest('.tl');if(!t||t.
 $('seats').addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(b)act({type:b.dataset.a,seat:+b.dataset.s})});
 $('btnStart').onclick=()=>act({type:'start'});
 $('btnFill').onclick=()=>{const st=cur();st&&st.seats.forEach((x,i)=>{if(!x)act({type:'addAI',seat:i})})};
-$('btnStand').onclick=()=>act({type:'stand'});
+$('btnStand').onclick=()=>act({type:'stand'});$('specRoom').addEventListener('click',e=>{if(e.target.closest('button[data-a="stand"]'))act({type:'stand'})});
 $('btnCopy').onclick=()=>{const u=location.origin+location.pathname+'#'+code;navigator.clipboard.writeText('来打麻将！房间号 '+code+'，点这里直接进：'+u).then(()=>toast(roomLocked?'已复制邀请链接。密码不在链接里，记得另外告诉朋友':'已复制邀请链接'),()=>toast('房间号：'+code))};
 $('lbPw').onclick=e=>{const b=e.target.closest('button[data-pw]');if(!b)return;if(b.dataset.pw==='change')pwOpen('change');else{wsend({t:'setpw',pw:''});toast('已取消密码，谁有房间号都能进')}};
 $('inPwJoin').oninput=pwChk;$('pwNone').onclick=()=>{$('pwDlg').classList.add('hide');createPw='';createRoom()};
