@@ -1146,7 +1146,8 @@ function renderPick(st){const p=pickView(st.pick);if(!p)return;const me=mySeat()
  $('pkTiles').innerHTML=p.tiles?p.tiles.map((t,k)=>{const who=p.taken[k];return t==='?'?`<button class="pkt-b${mine?' can':''}" data-k="${k}" ${mine?'':'disabled'} aria-label="第 ${k+1} 张"></button>`
   :`<div class="pkt-f${once('pkf'+k,st.handNo+':'+p.round+':'+t+':'+who)?' nf':''}"><span class="pkt-z">${WN[+t[1]-1]}</span><span class="pkt-who">${who!=null?nm(who):''}</span></div>`}).join(''):'<div class="pkhint">掷完骰子后，这里会摆出东南西北四张牌</div>';
  const rb=$('pkRoll');rb.hidden=!(p.stage==='roll'&&p.need.includes(me)&&!p.cur[me]);
- if(p.stage==='roll'&&once('pkr',p.round+':'+p.rolls.map(r=>r.length).join()))sfx('dice');
+ /* 骰子声：只在自己掷出来的那一下响，别人（包括电脑）掷不响，免得一直响 */
+ if(me>=0&&p.rolls[me]&&once('pkr',p.round+':'+p.rolls[me].length)&&p.rolls[me].length)sfx('dice');
  if(p.stage==='choose'&&mine&&once('pkm',p.turn))sfx('ding');
  if(p.taken.some(x=>x!==null)&&once('pkt',p.taken.join()))sfx('flower')}
 
@@ -1225,7 +1226,8 @@ const SFX={pick:()=>{noise(.03,.5,0,4200);tone(1500,.04,'triangle',.08)},unpick:
  win:()=>{[523,659,784,1047,1319,1568].forEach((f,i)=>tone(f,.45,'triangle',.2,i*.09));for(let i=0;i<14;i++)tone(2200+Math.random()*2200,.12,'sine',.07,.55+i*.07)},
  zha:()=>{tone(220,.55,'sawtooth',.14,0,110);tone(185,.6,'sawtooth',.12,.18,92)},liu:()=>{tone(523,.3,'sine',.15,0,392);tone(392,.4,'sine',.13,.25,262)},
  tense:()=>{for(let i=0;i<4;i++){tone(70,.16,'sine',.5,i*.5);tone(62,.18,'sine',.4,i*.5+.17)}tone(220,2,'triangle',.06,0,660)},shuffle:()=>{for(let i=0;i<16;i++)noise(.045,.7,i*.075,1000+Math.random()*1800)},dice:()=>{[0,.14,.3,.42].forEach((t,i)=>noise(.05,.9-i*.15,t,2200))},deal:()=>noise(.035,.5,0,3000),ding:()=>{tone(880,.12,'sine',.16);tone(1320,.2,'sine',.13,.1)},tick:()=>tone(1250,.04,'square',.05),btn:()=>tone(620,.05,'triangle',.08)};
-function sfx(n){if(!sndReady||quiet)return;try{SFX[n]&&SFX[n]()}catch(e){}}
+let lastDice=0;
+function sfx(n){if(!sndReady||quiet)return;if(n==='dice'){const t=Date.now();if(t-lastDice<1200)return;lastDice=t}try{SFX[n]&&SFX[n]()}catch(e){}}
 let spQ=0,ttsApi=null,ttsBad=0,zhVoice=null;
 function pickZh(){try{const v=speechSynthesis.getVoices();zhVoice=v.find(x=>/^zh[-_](CN|SG|MY)/i.test(x.lang))||v.find(x=>/^zh/i.test(x.lang))||null}catch(e){}}
 try{pickZh();speechSynthesis.onvoiceschanged=pickZh}catch(e){}
