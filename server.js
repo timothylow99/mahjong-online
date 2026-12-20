@@ -119,6 +119,8 @@ wss.on('connection',ws=>{
     if(m.t==='act'){const room=ws.code&&rooms.get(ws.code);if(!room)return;const a=m.a,st=room.st;
       if(!a||typeof a!=='object'||typeof a.type!=='string')return;if(a.seat!==undefined&&!Number.isInteger(a.seat))return;
       let ok=false;
+      if(a.type==='stand'&&specCount(room,ws.pid)>=SPEC_MAX)return send(ws,{t:'err',m:'观战室满了（最多 2 人）'});
+      if(a.type==='start'&&specCount(room)>SPEC_MAX)return send(ws,{t:'err',m:'有 '+specCount(room)+' 个人没坐下，观战室最多 2 人：请多出来的人先坐下或离开'});
       if(LOBBY.includes(a.type))ok=E.lobbyStep(st,ws.pid,ws.pid===room.owner,a,now);
       else{const s=seatOf(room,ws.pid);if(s>=0)ok=E.step(st,s,a,now)===null}
       if(ok){room.touched=now;if(st.phase!=='end')room.endAt=0;broadcast(room)}else send(ws,{t:'nope'});return}
