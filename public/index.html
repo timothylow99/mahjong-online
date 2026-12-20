@@ -32,6 +32,8 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
 .tl.bk{background:linear-gradient(#45cdd1,#1a9ca1);box-shadow:0 calc(var(--tw)*.07) 0 var(--edge),0 calc(var(--tw)*.12) 3px rgba(0,0,0,.35)}
 .tl.side{transform:rotate(90deg);margin:0 calc(var(--tw)*.18) 0}
 .tl.new{outline:3px solid #ffd21f;outline-offset:-1px}
+
+.ver{margin-top:18px;font-size:12px;color:rgba(255,233,176,.55);text-align:center}
 </style>
 </head>
 <body>
@@ -74,6 +76,7 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
   <div class="card"><h3>单机练习</h3><p>你对三个电脑，熟悉规则和计台，不需要联网。</p><button id="btnSolo">开始练习</button></div>
  </div>
  <p class="net" id="homeMsg"></p>
+ <p class="ver">版本 12-20-B（骰子声修正 · 自动入座）</p>
 </section>
 
 <style>
@@ -1147,7 +1150,7 @@ function renderPick(st){const p=pickView(st.pick);if(!p)return;const me=mySeat()
   :`<div class="pkt-f${once('pkf'+k,st.handNo+':'+p.round+':'+t+':'+who)?' nf':''}"><span class="pkt-z">${WN[+t[1]-1]}</span><span class="pkt-who">${who!=null?nm(who):''}</span></div>`}).join(''):'<div class="pkhint">掷完骰子后，这里会摆出东南西北四张牌</div>';
  const rb=$('pkRoll');rb.hidden=!(p.stage==='roll'&&p.need.includes(me)&&!p.cur[me]);
  /* 骰子声：只在自己掷出来的那一下响，别人（包括电脑）掷不响，免得一直响 */
- if(me>=0&&p.rolls[me]&&once('pkr',p.round+':'+p.rolls[me].length)&&p.rolls[me].length)sfx('dice');
+ if(me>=0&&p.rolls[me]){const n=p.rolls[me].length;if(!n)anim.pkr=0;else if(once('pkr',n))sfx('dice')}
  if(p.stage==='choose'&&mine&&once('pkm',p.turn))sfx('ding');
  if(p.taken.some(x=>x!==null)&&once('pkt',p.taken.join()))sfx('flower')}
 
@@ -1258,8 +1261,9 @@ function playIntro(){const g=$('game'),bd=g.querySelector('.board'),st=cur(),me0
  const dh=$('dhand');dh.innerHTML='';const myFl=me0>=0?st.flowers[me].slice():[];let seq=null,repl=[];
  const build=()=>{const fin=[...$('hand').children].filter(e=>!e.classList.contains('gap')&&!e.classList.contains('mm')).map(e=>e.outerHTML.replace(/ (squeeze|drop|sel|new)/g,''));const F=Math.min(myFl.length,fin.length);repl=F?fin.slice(fin.length-F):[];seq=fin.slice(0,fin.length-F);myFl.slice(0,F).forEach(f=>seq.splice(Math.floor(Math.random()*(seq.length+1)),0,tile(f,'flw')))};
  let qi=0;const give=n=>{if(!seq)build();for(let c=0;c<n&&qi<seq.length;c++)dh.insertAdjacentHTML('beforeend',seq[qi++])};
- setTimeout(()=>sfx('shuffle'),0);setTimeout(()=>sfx('shuffle'),500);setTimeout(()=>sfx('shuffle'),950);
- setTimeout(()=>{$('itxt').textContent='砌牌';W.classList.add('up');for(let i=0;i<10;i++)setTimeout(()=>sfx('deal'),i*60)},1400);
+ /* 开局声音减量：洗牌 1 次、砌牌 3 下、发牌每 3 下响 1 次，免得整段都是沙沙声、听起来像骰子一直响 */
+ setTimeout(()=>sfx('shuffle'),0);
+ setTimeout(()=>{$('itxt').textContent='砌牌';W.classList.add('up');for(let i=0;i<3;i++)setTimeout(()=>sfx('deal'),i*140)},1400);
  setTimeout(()=>{$('itxt').textContent='掷骰子';d.classList.add('roll');sfx('dice')},2400);
  /* 骰子点数：庄家算 1，逆时针数到第几家，从那家门前（右手边）数第几墩开始拿 */
  const wAbs=((st?st.dealer:0)+(sum-1))%4,wRel=(wAbs-me+4)%4;
@@ -1269,7 +1273,7 @@ function playIntro(){const g=$('game'),bd=g.querySelector('.board'),st=cur(),me0
  setTimeout(()=>{$('itxt').innerHTML=`骰子 ${sum} 点 · 从<em>${wAbs===me0?'你':nm(wAbs)}</em>门前第 ${sum} 墩开始拿牌`;W.querySelector('.w'+wRel).classList.add('pick');for(let j=0;j<sum;j++){const e=ring[wIdx*18+j];e&&e.classList.add('skip')}ring[pos]&&ring[pos].classList.add('start');sfx('ding')},3050);
  setTimeout(()=>{$('itxt').textContent='发牌';d.classList.add('dealt');const dr=st?((st.dealer-me+4)%4):0;
   const takes=[];for(let rd=0;rd<4;rd++)for(let p=0;p<4;p++)takes.push({r:(dr+p)%4,n:rd<3?4:1});
-  takes.forEach((t,i)=>setTimeout(()=>{if(t.n===4){for(let j=0;j<2;j++){const e=ring[(pos+j)%72];e&&e.classList.add('gone')}pos=(pos+2)%72}else if(half){half.classList.add('gone');half=null;pos=(pos+1)%72}else{half=ring[pos%72];half&&half.classList.add('half')}sfx('deal');
+  takes.forEach((t,i)=>setTimeout(()=>{if(t.n===4){for(let j=0;j<2;j++){const e=ring[(pos+j)%72];e&&e.classList.add('gone')}pos=(pos+2)%72}else if(half){half.classList.add('gone');half=null;pos=(pos+1)%72}else{half=ring[pos%72];half&&half.classList.add('half')}if(i%3===0)sfx('deal');
    if(t.r===0)give(t.n);if(i===takes.length-1)setTimeout(()=>give(99),150)},i*105))},4000);
  setTimeout(()=>{if(!myFl.length)return;$('itxt').textContent='补花';dh.querySelectorAll('.flw').forEach((e,i)=>setTimeout(()=>{e.classList.add('fout');sfx('flower');if(i===0)speak('补花')},i*160))},5950);
  setTimeout(()=>{if(!myFl.length)return;dh.querySelectorAll('.flw').forEach(e=>e.remove());repl.forEach((x,i)=>setTimeout(()=>{dh.insertAdjacentHTML('beforeend',x.replace('class="tl','class="tl drop'));sfx('deal')},i*120))},6550);
