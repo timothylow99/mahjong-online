@@ -38,7 +38,12 @@ function view(room,pid){
   if(st.pick)v.pick=E.pickView(st.pick);
   return v;
 }
-function send(ws,o){if(ws.readyState===1)ws.send(JSON.stringify(o))}
+/* 观战室：没座位、在线的人就是观众，最多 2 人 */
+const SPEC_MAX=2;
+function specCount(room,except){let n=0;for(const [pid,m] of room.members)if(pid!==except&&m.ws&&seatOf(room,pid)<0)n++;return n}
+function canWatch(room,pid){if(seatOf(room,pid)>=0)return true;if(room.st.phase==='lobby'&&room.st.seats.some(x=>!x))return true;return specCount(room,pid)<SPEC_MAX}
+/* 某人的网络堵到积了 1MB 还没送出去 → 断掉让他自动重连，拿最新状态 */
+function send(ws,o){if(ws.readyState!==1)return;if(ws.bufferedAmount>1e6){try{ws.terminate()}catch(e){}return}ws.send(JSON.stringify(o))}
 /* 对外只用公开编号 vid，不把玩家的私密身份 pid 发给别人 */
 const newVid=()=>crypto.randomBytes(6).toString('hex');
 function vidOf(room,pid){const m=pid&&room.members.get(pid);return m?m.vid:pid}
@@ -59,13 +64,15 @@ function attach(room,ws){const pid=ws.pid;if(room.known)room.known.add(pid);
   if(!room.owner||!room.members.get(room.owner))room.owner=pid;
   broadcast(room);
 }
+function pickOwner(room,not){let o=null;for(const [p2,m2] of room.members)if(m2.ws&&p2!==not&&seatOf(room,p2)>=0){o=p2;break}
+  if(!o)for(const [p2,m2] of room.members)if(m2.ws&&p2!==not){o=p2;break}if(o)room.owner=o}
 function detach(ws,leaving){const code=ws.code,room=code&&rooms.get(code);ws.code=null;if(!room)return;
   const pid=ws.pid,m=room.members.get(pid);if(!m||m.ws!==ws&&!leaving)return;
   const s=seatOf(room,pid),st=room.st;
   m.mic=false;m.off=Date.now();
-  if(leaving){if(st.phase==='lobby'){if(s>=0)st.seats[s]=null;room.members.delete(pid);pidRoom.delete(pid)}else{m.ws=null;if(s>=0)st.seats[s].dc=true}}
+  if(leaving){if(st.phase==='lobby'||s<0){if(s>=0)st.seats[s]=null;room.members.delete(pid);pidRoom.delete(pid)}else{m.ws=null;if(s>=0)st.seats[s].dc=true}}
   else{m.ws=null;if(s>=0&&st.phase!=='lobby')st.seats[s].dc=true}
-  if(room.owner===pid){for(const [p2,m2] of room.members)if(m2.ws&&p2!==pid){room.owner=p2;break}}
+  if(room.owner===pid)pickOwner(room,pid);
   broadcast(room);
 }
 
@@ -81,7 +88,7 @@ wss.on('connection',ws=>{
       const room=ws.code&&rooms.get(ws.code),me=room&&room.members.get(ws.pid);if(!me||me.ws!==ws||!me.mic)return;
       const buf=Buffer.isBuffer(raw)?raw:Buffer.concat(raw),n=buf[0];if(!(n>=1&&n<=8)||buf.length<=1+6*n||buf.length>1+6*n+2400)return;
       const body=buf.subarray(1+6*n),out=Buffer.concat([Buffer.from(me.vid,'hex'),body]);
-      for(let i=0;i<n;i++){const v=buf.subarray(1+6*i,7+6*i).toString('hex');for(const t of room.members.values())if(t.vid===v&&t.ws&&t!==me&&t.ws.readyState===1){t.ws.send(out,{binary:true});break}}
+      for(let i=0;i<n;i++){const v=buf.subarray(1+6*i,7+6*i).toString('hex');for(const t of room.members.values())if(t.vid===v&&t.ws&&t!==me&&t.ws.readyState===1){if(t.ws.bufferedAmount<16000)t.ws.send(out,{binary:true});break}/* 对方网络塞车就丢掉这段声音，免得牌局资料排在声音后面 */}
       return}
     let m;try{m=JSON.parse(raw)}catch(e){return}if(!m||typeof m.t!=='string')return;
     /* 语音连线信令：只转发给同房间的指定玩家 */
@@ -92,7 +99,8 @@ wss.on('connection',ws=>{
     if(m.t==='mic'){const room=ws.code&&rooms.get(ws.code),me=room&&room.members.get(ws.pid);if(me&&me.ws===ws){me.mic=!!m.on;broadcast(room)}return}
     if(m.t==='hello'){if(typeof m.pid!=='string'||!/^[A-Za-z0-9]{8,40}$/.test(m.pid))return send(ws,{t:'err',m:'身份无效，请刷新页面'});
       ws.pid=m.pid;ws.name=clean(m.name)||'玩家';
-      const code=pidRoom.get(ws.pid),room=code&&rooms.get(code);send(ws,{t:'hi',now,room:room?code:null});if(room)attach(room,ws);return}
+      const code=pidRoom.get(ws.pid),room=code&&rooms.get(code);if(room&&!canWatch(room,ws.pid)){room.members.delete(ws.pid);pidRoom.delete(ws.pid);send(ws,{t:'hi',now,room:null});return send(ws,{t:'err',m:'观战室满了（最多 2 人观战）'})}
+      send(ws,{t:'hi',now,room:room?code:null});if(room)attach(room,ws);return}
     if(!ws.pid)return;
     if(m.t==='name'){ws.name=clean(m.name)||'玩家';const room=ws.code&&rooms.get(ws.code);if(room){const mm=room.members.get(ws.pid);if(mm)mm.name=ws.name;broadcast(room)}return}
     if(m.t==='create'){const code=newCode();const room={code,pw:cleanPw(m.pw),pwBad:[],known:new Set(),owner:ws.pid,members:new Map(),st:E.newGame([{uid:ws.pid,ai:false},null,null,null]),endAt:0,touched:now};rooms.set(code,room);attach(room,ws);return}
@@ -102,11 +110,12 @@ wss.on('connection',ws=>{
         room.pwBad=room.pwBad.filter(t=>now-t<60000);ws.pwBad=(ws.pwBad||[]).filter(t=>now-t<60000);
         if(ws.pwBad.length>=5||room.pwBad.length>=20)return send(ws,{t:'needpw',code,msg:'密码错太多次，请等一分钟再试'});
         if(m.pw.trim()!==room.pw){ws.pwBad.push(now);room.pwBad.push(now);return send(ws,{t:'needpw',code,msg:'密码不对，请再问房主'})}}
+      if(!canWatch(room,ws.pid))return send(ws,{t:'err',m:'位子坐满了，观战室也满了（最多 2 人观战），请稍后再试'});
       attach(room,ws);return}
     if(m.t==='setpw'){const room=ws.code&&rooms.get(ws.code);if(!room||room.owner!==ws.pid)return;room.pw=cleanPw(m.pw);room.known=new Set(room.members.keys());broadcast(room);return}
     if(m.t==='leave'){detach(ws,true);return}
     /* 关掉页面：在等人的房间里直接让出座位；牌局中照旧保留座位（掉线处理） */
-    if(m.t==='bye'){const room=ws.code&&rooms.get(ws.code);if(room&&room.st.phase==='lobby')detach(ws,true);return}
+    if(m.t==='bye'){const room=ws.code&&rooms.get(ws.code);if(room&&(room.st.phase==='lobby'||seatOf(room,ws.pid)<0))detach(ws,true);return}
     if(m.t==='act'){const room=ws.code&&rooms.get(ws.code);if(!room)return;const a=m.a,st=room.st;
       if(!a||typeof a!=='object'||typeof a.type!=='string')return;if(a.seat!==undefined&&!Number.isInteger(a.seat))return;
       let ok=false;
@@ -123,6 +132,8 @@ setInterval(()=>{const now=Date.now();
     if(st.phase==='play'||st.phase==='pick'){let n=0;while(n<3&&E.hostTick(st,now))n++;if(n){room.touched=now;broadcast(room)}}
     if(st.phase==='end'){if(!room.endAt)room.endAt=now;else if(now-room.endAt>30000){E.lobbyStep(st,room.owner,true,{type:'next'},now);room.endAt=0;broadcast(room)}}
   }},250);
+/* 小心跳：房间里每 1.5 秒发一个很小的讯息，手机那边好几秒收不到就知道连线堵住了，会自己换新连线 */
+setInterval(()=>{const hb=JSON.stringify({t:'hb'});for(const ws of wss.clients)if(ws.code&&ws.readyState===1&&ws.bufferedAmount<1e6)try{ws.send(hb)}catch(e){}},1500);
 /* 心跳与清理：30 分钟没人连线的房间会被删除；等人的房间里离线超过 3 分钟的人会被请出座位 */
 setInterval(()=>{const now=Date.now();
   for(const room of rooms.values()){if(room.st.phase!=='lobby')continue;let ch=false;
