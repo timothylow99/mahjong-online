@@ -50,7 +50,10 @@ function vidOf(room,pid){const m=pid&&room.members.get(pid);return m?m.vid:pid}
 function names(room){const n={};for(const m of room.members.values())n[m.vid]=m.name;return n}
 function online(room){const o={};for(const m of room.members.values())o[m.vid]=!!m.ws;return o}
 function voice(room){const v=[];for(const m of room.members.values())if(m.ws)v.push({v:m.vid,g:m.gen,mic:!!m.mic});return v}
-function broadcast(room){const nm=names(room),on=online(room),vc=voice(room),now=Date.now(),ow=vidOf(room,room.owner);
+/* 自动入座：还在等人时，有空位就让没主动选观战的人坐下（按进房先后）。按了「离座/去观战」或被房主请下来的人(m.watch)不会被拉回去 */
+function autoSeat(room){const st=room.st;if(st.phase!=='lobby')return;
+  const W=room.watch||new Set();for(const [pid,m] of room.members){if(!m.ws||W.has(pid)||seatOf(room,pid)>=0)continue;const i=st.seats.findIndex(x=>!x);if(i<0)break;E.lobbyStep(st,pid,pid===room.owner,{type:'sit',seat:i},Date.now())}}
+function broadcast(room){autoSeat(room);const nm=names(room),on=online(room),vc=voice(room),now=Date.now(),ow=vidOf(room,room.owner);
   for(const [pid,m] of room.members)if(m.ws){const st=view(room,pid);if(st.seats)st.seats=st.seats.map(x=>x&&x.uid?Object.assign({},x,{uid:vidOf(room,x.uid)}):x);
     const hl=(room.st.hist||[]).length;if(m.histN!==hl){m.histN=hl;send(m.ws,{t:'hist',h:room.st.hist||[]})}
     send(m.ws,{t:'room',code:room.code,locked:!!room.pw,pw:pid===room.owner?room.pw:undefined,owner:ow,me:m.vid,gen:m.gen,names:nm,online:on,voice:vc,now,st})}}
@@ -115,13 +118,24 @@ wss.on('connection',ws=>{
     if(m.t==='setpw'){const room=ws.code&&rooms.get(ws.code);if(!room||room.owner!==ws.pid)return;room.pw=cleanPw(m.pw);room.known=new Set(room.members.keys());broadcast(room);return}
     if(m.t==='leave'){detach(ws,true);return}
     /* 关掉页面：在等人的房间里直接让出座位；牌局中照旧保留座位（掉线处理） */
-    if(m.t==='bye'){const room=ws.code&&rooms.get(ws.code);if(room&&(room.st.phase==='lobby'||seatOf(room,ws.pid)<0))detach(ws,true);return}
+    if(m.t==='bye'){const room=ws.code&&rooms.get(ws.code);if(room&&(room.st.phase==='lobby'||seatOf(room,ws.pid)<0)){
+      /* 关掉页面：先保留座位 5 秒（重新整理会马上回来），5 秒后还没回来才真的离开、让出位子 */
+      const pid=ws.pid,code=ws.code,mm=room.members.get(pid);if(!mm||mm.ws!==ws)return;
+      ws.code=null;mm.ws=null;mm.mic=false;mm.off=Date.now();broadcast(room);
+      setTimeout(()=>{const r=rooms.get(code);if(!r)return;const x=r.members.get(pid);if(!x||x.ws)return;const s=seatOf(r,pid);
+        if(r.st.phase!=='lobby'&&s>=0)return;if(s>=0)r.st.seats[s]=null;r.members.delete(pid);pidRoom.delete(pid);if(r.owner===pid)pickOwner(r,pid);broadcast(r)},5000)}return}
     if(m.t==='act'){const room=ws.code&&rooms.get(ws.code);if(!room)return;const a=m.a,st=room.st;
       if(!a||typeof a!=='object'||typeof a.type!=='string')return;if(a.seat!==undefined&&!Number.isInteger(a.seat))return;
       let ok=false;
       if(a.type==='stand'&&specCount(room,ws.pid)>=SPEC_MAX)return send(ws,{t:'err',m:'观战室满了（最多 2 人）'});
       if(a.type==='start'&&specCount(room)>SPEC_MAX)return send(ws,{t:'err',m:'有 '+specCount(room)+' 个人没坐下，观战室最多 2 人：请多出来的人先坐下或离开'});
-      if(LOBBY.includes(a.type))ok=E.lobbyStep(st,ws.pid,ws.pid===room.owner,a,now);
+      const clr=a.type==='clear'&&ws.pid===room.owner&&st.seats[a.seat]&&st.seats[a.seat].uid;
+      if(LOBBY.includes(a.type)){ok=E.lobbyStep(st,ws.pid,ws.pid===room.owner,a,now);
+        /* 记住谁主动观战（存在房间上，重新整理页面也不会忘） */
+        const W=room.watch||(room.watch=new Set());
+        if(ok&&a.type==='stand')W.add(ws.pid);
+        if(ok&&a.type==='sit')W.delete(ws.pid);
+        if(ok&&clr)W.add(clr)}
       else{const s=seatOf(room,ws.pid);if(s>=0)ok=E.step(st,s,a,now)===null}
       if(ok){room.touched=now;if(st.phase!=='end')room.endAt=0;broadcast(room)}else send(ws,{t:'nope'});return}
   });
