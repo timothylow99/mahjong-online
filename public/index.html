@@ -33,6 +33,8 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
 .tl.side{transform:rotate(90deg);margin:0 calc(var(--tw)*.18) 0}
 .tl.new{outline:3px solid #ffd21f;outline-offset:-1px}
 
+.linkbtn{background:none;border:0;padding:0;color:inherit;font:inherit;text-decoration:underline;cursor:pointer}
+.chatp .rep{opacity:.8;font-size:.9em}
 .ver{margin-top:18px;font-size:12px;color:rgba(255,233,176,.55);text-align:center}
 </style>
 </head>
@@ -76,7 +78,7 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
   <div class="card"><h3>单机练习</h3><p>你对三个电脑，熟悉规则和计台，不需要联网。</p><button id="btnSolo">开始练习</button></div>
  </div>
  <p class="net" id="homeMsg"></p>
- <p class="ver">版本 12-25-B（修正 iPhone/iPad 出牌没声音）</p>
+ <p class="ver">版本 12-25-C（加入问题回报） · <button class="linkbtn" id="btnReport">🛠 回报问题</button></p>
 </section>
 
 <style>
@@ -1018,7 +1020,7 @@ function commit(){render()}
 /* 卡住检测：时间早就到了、服务器却好几秒没传新状态来 → 连线被堵住了，直接换一条新连线（不用重新进房） */
 let lastJson=Date.now(),lastKick=0;
 setInterval(()=>{if(local||!code||!ws||ws.readyState!==1||document.hidden)return;const now=Date.now();
-  if(now-lastJson>3500&&now-lastKick>8000){lastKick=now;toast('网络卡了一下，正在重新连线…');const w=ws;w.onclose=null;try{w.close()}catch(e){}wsOK=false;connect()}},1000);
+  if(now-lastJson>3500&&now-lastKick>8000){lastKick=now;diag('net','网络卡住，自动换新连线',{quiet:now-lastJson});toast('网络卡了一下，正在重新连线…');const w=ws;w.onclose=null;try{w.close()}catch(e){}wsOK=false;connect()}},1000);
 function connect(){lastJson=Date.now();const url=(location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws';
  try{ws=new WebSocket(url)}catch(e){return setTimeout(connect,2000)}
  ws.onopen=()=>{wsOK=true;wsend({t:'hello',pid,name:myName});$('net').textContent='已连线';$('btnCreate').disabled=false;$('btnJoin').disabled=false;
@@ -1027,7 +1029,7 @@ function connect(){lastJson=Date.now();const url=(location.protocol==='https:'?'
  ws.binaryType='arraybuffer';
  ws.onmessage=ev=>{if(ev.data instanceof ArrayBuffer)return rRecv(ev.data);lastJson=Date.now();let m;try{m=JSON.parse(ev.data)}catch(e){return}
   if(m.t==='hi'){skew=m.now-Date.now();if(!m.room&&code&&!local&&!wantJoin)wsend({t:'join',code})}
-  else if(m.t==='room'){if(local)return;if(typeof m.now==='number')skew=m.now-Date.now();if(code!==m.code){primed=false;code=m.code;try{history.replaceState(null,'','#'+code)}catch(e){}}
+  else if(m.t==='room'){if(local)return;if(m.code&&m.code!==dRoom){dRoom=m.code;setTimeout(()=>diag('info','进入房间'),3000)}if(typeof m.now==='number')skew=m.now-Date.now();if(code!==m.code){primed=false;code=m.code;try{history.replaceState(null,'','#'+code)}catch(e){}}
    roomLocked=!!m.locked;roomPw=m.pw||'';roomOwner=m.owner;meV=m.me||null;myGen=m.gen|0;voiceList=m.voice||[];names=m.names||{};online=m.online||{};roomSt=m.st;render();vSync()}
   else if(m.t==='rtc'){vSignal(m)}
   else if(m.t==='hist'){histData=Array.isArray(m.h)?m.h:[];renderHist()}
@@ -1113,7 +1115,7 @@ function vUnlock(){if(actx&&actx.state!=='running')ac();if(actx&&actx.__el&&actx
 async function vToggle(){if(local)return toast('单机练习没有语音');if(!vOK())return toast('这个浏览器不支持语音，请用 Chrome 或 Safari');if(V.busy)return;vUnlock();
  if(V.mic){V.mic=false;micGateUntil=0;rStop();if(V.stream){V.stream.getTracks().forEach(t=>t.stop());V.stream=null}V.me=null;vApply();setSess(false);wsend({t:'mic',on:false});vUI();return}
  V.busy=true;vUI();setSess(true);try{elUnlock(true)}catch(e){}try{V.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});V.mic=true;vApply();ac();V.me=vAn(V.stream);rStart();setTimeout(ac,300);setTimeout(ac,1200);wsend({t:'mic',on:true});try{if(elMode())prerenderSfx()}catch(e){}toast('麦克风已打开，房间里的人都听得到你')}
- catch(e){setSess(false);toast(e&&(e.name==='NotAllowedError'||e.name==='SecurityError')?'麦克风被拒绝了：请在浏览器设置里允许这个网站使用麦克风':'打不开麦克风，请检查设备')}V.busy=false;vUI()}
+ catch(e){setSess(false);diag('mic','打不开麦克风',{err:e&&e.name});toast(e&&(e.name==='NotAllowedError'||e.name==='SecurityError')?'麦克风被拒绝了：请在浏览器设置里允许这个网站使用麦克风':'打不开麦克风，请检查设备')}V.busy=false;vUI()}
 function vAn(ms){const c=ac();if(!c)return null;try{const src=c.createMediaStreamSource(ms),an=c.createAnalyser();an.fftSize=512;src.connect(an);return{an,buf:new Uint8Array(an.fftSize)}}catch(e){return null}}
 function vLevel(a){if(!a)return 0;a.an.getByteTimeDomainData(a.buf);let m=0;for(const b of a.buf){const x=Math.abs(b-128);if(x>m)m=x}return m}
 function vUI(){for(const id of['gMic','lbMic']){const b=$(id);if(!b)continue;b.hidden=local||!code;b.classList.toggle('on',V.mic);b.classList.toggle('busy',V.busy);const t=b.querySelector('span');if(t)t.textContent=V.busy?'开启中':V.mic?'闭麦':'开麦'}}
@@ -1224,13 +1226,13 @@ function wavURL(buf,gain=1){const d=buf.getChannelData(0),sr=buf.sampleRate;let 
  return URL.createObjectURL(new Blob([ab],{type:'audio/wav'}))}
 async function sfxURL(n){if(ELURL[n])return ELURL[n];const OC=window.OfflineAudioContext||window.webkitOfflineAudioContext;if(!OC||!SFX[n])return null;
  const O=new OC(1,44100*2.4,44100);RCTX=O;try{SFX[n]()}catch(e){}finally{RCTX=null}
- const buf=await O.startRendering();return ELURL[n]=wavURL(buf)}
+ let buf;try{buf=await O.startRendering()}catch(e){diag('sound','做音档失败',{n,err:e&&e.name});throw e}return ELURL[n]=wavURL(buf)}
 function prerenderSfx(){Object.keys(SFX).forEach(n=>{sfxURL(n).catch(()=>{})})}
 const SILENT=(()=>{try{const sr=8000,n=400,ab=new ArrayBuffer(44+n*2),v=new DataView(ab),W=(o,x)=>{for(let i=0;i<x.length;i++)v.setUint8(o+i,x.charCodeAt(i))};W(0,'RIFF');v.setUint32(4,36+n*2,true);W(8,'WAVE');W(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);W(36,'data');v.setUint32(40,n*2,true);return URL.createObjectURL(new Blob([ab],{type:'audio/wav'}))}catch(e){return''}})();
 /* 准备 6 个播放器；iPhone/iPad 要在“手指点一下”的时候先各播一次无声，之后才可以随时播 */
 function elUnlock(force){if(!WK||(!force&&!elMode()))return;while(ELPOOL.length<6){const el=new Audio();el.preload='auto';el.setAttribute('playsinline','');ELPOOL.push(el)}
  ELPOOL.forEach(el=>{if(el.__ok||el.__try)return;el.__try=1;el.src=SILENT;const p=el.play();if(p&&p.then)p.then(()=>{el.__ok=1;el.__try=0;el.pause()}).catch(()=>{el.__try=0});else el.__ok=1})}
-function playEl(url){if(!url)return;const el=ELPOOL.find(x=>x.__ok&&(x.paused||x.ended))||ELPOOL.find(x=>x.__ok);if(!el)return;try{el.pause();el.src=url;el.currentTime=0;const p=el.play();if(p&&p.catch)p.catch(()=>{})}catch(e){}}
+function playEl(url){if(!url)return;SND.elPlay++;const el=ELPOOL.find(x=>x.__ok&&(x.paused||x.ended))||ELPOOL.find(x=>x.__ok);if(!el){SND.noEl++;diag('sound','播放器还没解锁（还没点过屏幕？）');return}try{el.pause();el.src=url;el.currentTime=0;const p=el.play();if(p&&p.then)p.then(()=>{SND.elOk++}).catch(e=>{SND.elFail++;diag('sound','音效播放被拒绝',{err:e&&e.name})});else SND.elOk++}catch(e){SND.elFail++;diag('sound','音效播放出错',{err:e&&e.name})}}
 function OUT(a){return a.destination;try{if(!a.__md){a.__md=a.createMediaStreamDestination();const el=document.createElement('audio');el.autoplay=true;el.setAttribute('playsinline','');el.style.display='none';el.srcObject=a.__md.stream;document.body.appendChild(el);a.__el=el}
  if(a.__el.paused)a.__el.play().catch(()=>{});return a.__md}catch(e){return a.destination}}
 /* iPad 静音模式（控制中心的铃铛）会把网页音效静掉；告诉 Safari 这是“播放”类声音就不会被静音，开麦时改成“播放+录音” */
@@ -1256,9 +1258,26 @@ const SFX={pick:()=>{noise(.03,.5,0,4200);tone(1500,.04,'triangle',.08)},unpick:
 let micGateT=null,micGateUntil=0;
 function micGate(ms){if(!V.mic||!(ms>0))return;const until=Date.now()+ms;if(until>micGateUntil)micGateUntil=until}
 const SFXMS={shuffle:350,win:1700,dice:150,deal:250,tock:300,slam:350,draw:250};
+/* ===== 自动错误回报：出错、声音没播出、麦克风打不开、网络卡住时，把情况传回服务器（不含任何手牌） ===== */
+const DV='12-25-C';const SND={req:0,wa:0,el:0,elPlay:0,elOk:0,elFail:0,noEl:0,ctxOff:0};
+let DQ=[],dSeen={},dCnt=0,dTimer=null,dRoom=null;
+function devInfo(){const u=navigator.userAgent||'';const d=/iPad/.test(u)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)?'iPad':/iPhone/.test(u)?'iPhone':/Android/.test(u)?'安卓':/Mac/.test(u)?'Mac':/Windows/.test(u)?'Windows':/Linux/.test(u)?'Linux':'其他';
+ const b=/MicroMessenger/.test(u)?'微信':/CriOS|Chrome/.test(u)?'Chrome':/FxiOS|Firefox/.test(u)?'Firefox':/Safari/.test(u)?'Safari':'其他';const os=(u.match(/OS (\d+[_.]\d+)/)||u.match(/Android (\d+(\.\d+)?)/)||[])[1]||'';
+ const pwa=(window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true;return{dev:d,br:b,os:os.replace('_','.'),pwa:!!pwa}}
+function dCtx(){let ph='-';try{const st=cur();ph=st?st.phase:'-'}catch(e){}return Object.assign(devInfo(),{v:DV,mic:!!(V&&V.mic),el:(()=>{try{return elMode()}catch(e){return false}})(),sess:(navigator.audioSession&&navigator.audioSession.type)||'',ac:actx?actx.state:'none',room:code||'',name:myName||'',ph,snd:sndMode})}
+function diag(type,msg,extra){try{const now=Date.now(),k=type+'|'+msg;if(dSeen[k]&&now-dSeen[k]<60000)return;dSeen[k]=now;if(++dCnt>120)return;
+ DQ.push(Object.assign(dCtx(),{ts:now,type,msg:String(msg).slice(0,300),x:extra?JSON.stringify(extra).slice(0,800):''}));clearTimeout(dTimer);dTimer=setTimeout(dFlush,1500)}catch(e){}}
+/* 每批不超过 12KB（服务器单条讯息上限 16KB，超过会断线） */
+function dFlush(beacon){if(!DQ.length)return;const items=[];let sz=0;while(DQ.length&&items.length<20){const l=JSON.stringify(DQ[0]).length;if(items.length&&sz+l>12000)break;sz+=l;items.push(DQ.shift())}try{if(!beacon&&ws&&ws.readyState===1){ws.send(JSON.stringify({t:'diag',items}));}else{navigator.sendBeacon&&navigator.sendBeacon('/diag',new Blob([JSON.stringify({items})],{type:'text/plain'}))}}catch(e){}if(DQ.length)dTimer=setTimeout(dFlush,1500)}
+window.addEventListener('error',e=>diag('error',(e&&e.message)||'error',{at:(e.filename||'').split('/').pop()+':'+e.lineno+':'+e.colno,stack:e.error&&e.error.stack?String(e.error.stack).slice(0,500):''}));
+window.addEventListener('unhandledrejection',e=>{const r=e&&e.reason;diag('error','Promise: '+((r&&(r.message||r.name))||String(r)).slice(0,200),{stack:r&&r.stack?String(r.stack).slice(0,500):''})});
+window.addEventListener('pagehide',()=>{try{if(SND.req)DQ.push(Object.assign(dCtx(),{ts:Date.now(),type:'health',msg:'声音统计',x:JSON.stringify(SND)}));dFlush(true)}catch(e){}});
+function dReport(){const t=prompt('遇到什么问题？写一句就好（例如：没有出牌声、语音听不到）');if(t===null)return;
+ let el='';try{el=ELPOOL.map(x=>x.__ok?'ok':'x').join('')}catch(e){}
+ diag('report',t.trim()||'(没写内容)',{snd:SND,pool:el,ws:ws?ws.readyState:-1,relay:(()=>{try{return vNeedRelay().length}catch(e){return -1}})(),screen:innerWidth+'x'+innerHeight});dFlush();toast('已经送出，谢谢！')}
 let lastDice=0;
-function sfx(n){if(!sndReady||quiet)return;micGate((SFXMS[n]||450)+250);
- if(elMode()&&sndMode!==2){if(n==='dice'){const t=Date.now();if(t-lastDice<1200)return;lastDice=t}sfxURL(n).then(playEl).catch(()=>{});return}if(n==='dice'){const t=Date.now();if(t-lastDice<1200)return;lastDice=t}try{SFX[n]&&SFX[n]()}catch(e){}}
+function sfx(n){if(!sndReady||quiet)return;micGate((SFXMS[n]||450)+250);if(sndMode!==2){SND.req++;if(!elMode()){if(actx&&actx.state!=='running'){SND.ctxOff++;diag('sound','声音系统没在运行（'+actx.state+'）')}else SND.wa++}}
+ if(elMode()&&sndMode!==2){SND.el++;if(n==='dice'){const t=Date.now();if(t-lastDice<1200)return;lastDice=t}sfxURL(n).then(playEl).catch(()=>{});return}if(n==='dice'){const t=Date.now();if(t-lastDice<1200)return;lastDice=t}try{SFX[n]&&SFX[n]()}catch(e){}}
 let spQ=0,ttsApi=null,ttsBad=0,zhVoice=null;
 function pickZh(){try{const v=speechSynthesis.getVoices();zhVoice=v.find(x=>/^zh[-_](CN|SG|MY)/i.test(x.lang))||v.find(x=>/^zh/i.test(x.lang))||null}catch(e){}}
 try{pickZh();speechSynthesis.onvoiceschanged=pickZh}catch(e){}
@@ -1421,7 +1440,7 @@ $('hand').addEventListener('click',e=>{const t=e.target.closest('.tl');if(!t||t.
 $('seats').addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(b)act({type:b.dataset.a,seat:+b.dataset.s})});
 $('btnStart').onclick=()=>act({type:'start'});
 $('btnFill').onclick=()=>{const st=cur();st&&st.seats.forEach((x,i)=>{if(!x)act({type:'addAI',seat:i})})};
-$('btnStand').onclick=()=>act({type:'stand'});$('specRoom').addEventListener('click',e=>{if(e.target.closest('button[data-a="stand"]'))act({type:'stand'})});
+$('btnStand').onclick=()=>act({type:'stand'});$('btnReport').onclick=dReport;$('specRoom').addEventListener('click',e=>{if(e.target.closest('button[data-a="stand"]'))act({type:'stand'})});
 $('btnCopy').onclick=()=>{const u=location.origin+location.pathname+'#'+code;navigator.clipboard.writeText('来打麻将！房间号 '+code+'，点这里直接进：'+u).then(()=>toast(roomLocked?'已复制邀请链接。密码不在链接里，记得另外告诉朋友':'已复制邀请链接'),()=>toast('房间号：'+code))};
 $('lbPw').onclick=e=>{const b=e.target.closest('button[data-pw]');if(!b)return;if(b.dataset.pw==='change')pwOpen('change');else{wsend({t:'setpw',pw:''});toast('已取消密码，谁有房间号都能进')}};
 $('inPwJoin').oninput=pwChk;$('pwNone').onclick=()=>{$('pwDlg').classList.add('hide');createPw='';createRoom()};
@@ -1431,8 +1450,8 @@ $('gLeave').onclick=()=>{if(local||confirmLeave())goHome()};
 $('gRules').onclick=()=>{document.body.classList.add('showrules');$('rules').querySelector('details').open=true};
 $('rClose').onclick=()=>document.body.classList.remove('showrules');
 $('gChat').onclick=e=>{e.stopPropagation();$('chatp').classList.toggle('hide')};
-$('chatp').innerHTML=CHAT.map((t,i)=>`<button data-i="${i}">${t}</button>`).join('');
-$('chatp').addEventListener('click',e=>{const b=e.target.closest('button[data-i]');if(!b)return;$('chatp').classList.add('hide');if(mySeat()<0)return toast('坐下才能发言');act({type:'chat',i:+b.dataset.i})});
+$('chatp').innerHTML=CHAT.map((t,i)=>`<button data-i="${i}">${t}</button>`).join('')+'<button class="rep" data-rep="1">🛠 回报问题</button>';
+$('chatp').addEventListener('click',e=>{if(e.target.closest('button[data-rep]')){$('chatp').classList.add('hide');return dReport()}const b=e.target.closest('button[data-i]');if(!b)return;$('chatp').classList.add('hide');if(mySeat()<0)return toast('坐下才能发言');act({type:'chat',i:+b.dataset.i})});
 document.addEventListener('click',e=>{if(!e.target.closest('#chatp')&&!e.target.closest('#gChat'))$('chatp').classList.add('hide')});
 $('gMic').onclick=vToggle;$('lbMic').onclick=vToggle;$('pkRoll').onclick=()=>{ac();sndReady=sndMode<2;act({type:'roll'})};$('pkTiles').onclick=e=>{const b=e.target.closest('button[data-k]');if(b&&!b.disabled)act({type:'grab',k:+b.dataset.k})};setInterval(()=>{if(view==='pick'){const st=cur();if(st&&st.pick)renderPick(st)}},500);$('gHist').onclick=histOpen;$('iWind').onclick=histOpen;$('histX').onclick=histClose;$('histDlg').onclick=e=>{if(e.target.id==='histDlg')histClose()};$('histCopy').onclick=()=>{navigator.clipboard.writeText(histText()).then(()=>toast('已复制，可以贴到 Excel 或聊天里'),()=>toast('复制不了，请截图保存'))};$('gSnd').onclick=()=>{sndMode=(sndMode+1)%3;try{localStorage.setItem('mj_snd',sndMode)}catch(e){}sndBtn();try{speechSynthesis.cancel()}catch(e){}if(sndMode<2){ac();sndReady=true;SFX.ding()}};sndBtn();
 
