@@ -76,7 +76,7 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
   <div class="card"><h3>单机练习</h3><p>你对三个电脑，熟悉规则和计台，不需要联网。</p><button id="btnSolo">开始练习</button></div>
  </div>
  <p class="net" id="homeMsg"></p>
- <p class="ver">版本 12-25（骰子音效缩短、修正苹果设备开麦时的音效）</p>
+ <p class="ver">版本 12-25-B（修正 iPhone/iPad 出牌没声音）</p>
 </section>
 
 <style>
@@ -1106,13 +1106,13 @@ function rRecv(buf){const u=new Uint8Array(buf);if(u.length<16)return;let vid=''
  const pcm=u.subarray(6),sr=c.sampleRate,ratio=sr/RSR,n=Math.floor(pcm.length*ratio),abuf=c.createBuffer(1,n,sr),d=abuf.getChannelData(0);let pk=0;
  for(let i=0;i<n;i++){const x=i/ratio,j=Math.floor(x),f=x-j,a=MU[pcm[j]],b=MU[pcm[Math.min(pcm.length-1,j+1)]];const y=a+(b-a)*f;d[i]=y;if(y>pk)pk=y;else if(-y>pk)pk=-y}
  const st=R.play[vid]||(R.play[vid]={t:0}),now=c.currentTime;if(st.t<now+0.02)st.t=now+0.12;if(st.t>now+0.7)return;
- const src=c.createBufferSource();src.buffer=abuf;src.connect(OUT(c));src.start(st.t);st.t+=abuf.duration;if(pk>0.05)R.rx[vid]=Date.now();
+ const src=c.createBufferSource();src.buffer=abuf;src.connect(OUTV(c));src.start(st.t);st.t+=abuf.duration;if(pk>0.05)R.rx[vid]=Date.now();
  if(pk>0.02)micGate((st.t-c.currentTime)*1000+250)}
 function vApply(){const t=vTrack();for(const P of V.pcs.values())if(P.sender)P.sender.replaceTrack(t).catch(()=>{})}
 function vUnlock(){if(actx&&actx.state!=='running')ac();if(actx&&actx.__el&&actx.__el.paused)actx.__el.play().catch(()=>{});for(const P of V.pcs.values())if(P.audio&&P.audio.paused&&P.audio.srcObject)P.audio.play().catch(()=>{})}
 async function vToggle(){if(local)return toast('单机练习没有语音');if(!vOK())return toast('这个浏览器不支持语音，请用 Chrome 或 Safari');if(V.busy)return;vUnlock();
  if(V.mic){V.mic=false;micGateUntil=0;rStop();if(V.stream){V.stream.getTracks().forEach(t=>t.stop());V.stream=null}V.me=null;vApply();setSess(false);wsend({t:'mic',on:false});vUI();return}
- V.busy=true;vUI();setSess(true);try{V.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});V.mic=true;vApply();ac();V.me=vAn(V.stream);rStart();setTimeout(ac,300);setTimeout(ac,1200);wsend({t:'mic',on:true});toast('麦克风已打开，房间里的人都听得到你')}
+ V.busy=true;vUI();setSess(true);try{elUnlock(true)}catch(e){}try{V.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});V.mic=true;vApply();ac();V.me=vAn(V.stream);rStart();setTimeout(ac,300);setTimeout(ac,1200);wsend({t:'mic',on:true});try{if(elMode())prerenderSfx()}catch(e){}toast('麦克风已打开，房间里的人都听得到你')}
  catch(e){setSess(false);toast(e&&(e.name==='NotAllowedError'||e.name==='SecurityError')?'麦克风被拒绝了：请在浏览器设置里允许这个网站使用麦克风':'打不开麦克风，请检查设备')}V.busy=false;vUI()}
 function vAn(ms){const c=ac();if(!c)return null;try{const src=c.createMediaStreamSource(ms),an=c.createAnalyser();an.fftSize=512;src.connect(an);return{an,buf:new Uint8Array(an.fftSize)}}catch(e){return null}}
 function vLevel(a){if(!a)return 0;a.an.getByteTimeDomainData(a.buf);let m=0;for(const b of a.buf){const x=Math.abs(b-128);if(x>m)m=x}return m}
@@ -1210,7 +1210,27 @@ function avatar(i,bot){const n=++avN;return`<svg viewBox="0 0 120 130">${AVATARS
 /* ---------- 声音 ---------- */
 let actx=null,sndMode=0,sndReady=false;try{sndMode=+(localStorage.getItem('mj_snd')||0)||0}catch(e){}
 /* iPad/iPhone 开麦时，网页音效直接播会没声音；改成跟别人的语音一样，经一个 <audio> 播放 */
-/* 所有设备都直接播放。以前在苹果设备开麦时改走“隐藏 <audio> 播放器”，Safari 在这条路上会出问题（声音卡住重复），已停用 */
+/* 游戏音效：直接播放（苹果设备开麦时改用下面的“小音档播放器”）。
+   转发来的语音：苹果设备开麦时照旧走隐藏 <audio>（12-25 之前就是这样，语音一直正常） */
+function OUTV(a){if(!(WK&&(V.mic||!navigator.audioSession)))return a.destination;try{if(!a.__md){a.__md=a.createMediaStreamDestination();const el=document.createElement('audio');el.autoplay=true;el.setAttribute('playsinline','');el.style.display='none';el.srcObject=a.__md.stream;document.body.appendChild(el);a.__el=el}
+ if(a.__el.paused)a.__el.play().catch(()=>{});return a.__md}catch(e){return a.destination}}
+/* 苹果设备开麦（或旧版 iOS）：网页音效直接播会没声音，所以先把每个音效做成小 WAV 音档，用普通 <audio> 播放器播（跟听别人讲话用的同一种播放器） */
+let RCTX=null;const ELURL={},ELPOOL=[];
+const elMode=()=>WK&&(V.mic||!navigator.audioSession);
+function wavURL(buf,gain=1){const d=buf.getChannelData(0),sr=buf.sampleRate;let end=d.length;while(end>0&&Math.abs(d[end-1])<0.0005)end--;end=Math.min(d.length,end+Math.floor(sr*.03));
+ const n=Math.max(1,end),ab=new ArrayBuffer(44+n*2),v=new DataView(ab),W=(o,x)=>{for(let i=0;i<x.length;i++)v.setUint8(o+i,x.charCodeAt(i))};
+ W(0,'RIFF');v.setUint32(4,36+n*2,true);W(8,'WAVE');W(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);W(36,'data');v.setUint32(40,n*2,true);
+ for(let i=0;i<n;i++){const x=Math.max(-1,Math.min(1,(d[i]||0)*gain));v.setInt16(44+i*2,x*32767,true)}
+ return URL.createObjectURL(new Blob([ab],{type:'audio/wav'}))}
+async function sfxURL(n){if(ELURL[n])return ELURL[n];const OC=window.OfflineAudioContext||window.webkitOfflineAudioContext;if(!OC||!SFX[n])return null;
+ const O=new OC(1,44100*2.4,44100);RCTX=O;try{SFX[n]()}catch(e){}finally{RCTX=null}
+ const buf=await O.startRendering();return ELURL[n]=wavURL(buf)}
+function prerenderSfx(){Object.keys(SFX).forEach(n=>{sfxURL(n).catch(()=>{})})}
+const SILENT=(()=>{try{const sr=8000,n=400,ab=new ArrayBuffer(44+n*2),v=new DataView(ab),W=(o,x)=>{for(let i=0;i<x.length;i++)v.setUint8(o+i,x.charCodeAt(i))};W(0,'RIFF');v.setUint32(4,36+n*2,true);W(8,'WAVE');W(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);W(36,'data');v.setUint32(40,n*2,true);return URL.createObjectURL(new Blob([ab],{type:'audio/wav'}))}catch(e){return''}})();
+/* 准备 6 个播放器；iPhone/iPad 要在“手指点一下”的时候先各播一次无声，之后才可以随时播 */
+function elUnlock(force){if(!WK||(!force&&!elMode()))return;while(ELPOOL.length<6){const el=new Audio();el.preload='auto';el.setAttribute('playsinline','');ELPOOL.push(el)}
+ ELPOOL.forEach(el=>{if(el.__ok||el.__try)return;el.__try=1;el.src=SILENT;const p=el.play();if(p&&p.then)p.then(()=>{el.__ok=1;el.__try=0;el.pause()}).catch(()=>{el.__try=0});else el.__ok=1})}
+function playEl(url){if(!url)return;const el=ELPOOL.find(x=>x.__ok&&(x.paused||x.ended))||ELPOOL.find(x=>x.__ok);if(!el)return;try{el.pause();el.src=url;el.currentTime=0;const p=el.play();if(p&&p.catch)p.catch(()=>{})}catch(e){}}
 function OUT(a){return a.destination;try{if(!a.__md){a.__md=a.createMediaStreamDestination();const el=document.createElement('audio');el.autoplay=true;el.setAttribute('playsinline','');el.style.display='none';el.srcObject=a.__md.stream;document.body.appendChild(el);a.__el=el}
  if(a.__el.paused)a.__el.play().catch(()=>{});return a.__md}catch(e){return a.destination}}
 /* iPad 静音模式（控制中心的铃铛）会把网页音效静掉；告诉 Safari 这是“播放”类声音就不会被静音，开麦时改成“播放+录音” */
@@ -1221,10 +1241,10 @@ function ac(){if(!actx){try{setSess();actx=new(window.AudioContext||window.webki
  try{if(actx&&actx.state!=='running'&&actx.state!=='closed')actx.resume().catch(()=>{})}catch(e){}return actx}
 let primed=false,quiet=false;
 /* iPad/iPhone：手指按下(pointerdown)不算“可以出声”的点击，要在 touchend/click 里叫醒声音，并播一小段静音把声音系统打开 */
-function auUnlock(){const a=ac();sndReady=true;if(a&&!a.__primed){try{const b=a.createBuffer(1,1,22050),s=a.createBufferSource();s.buffer=b;s.connect(a.destination);s.start(0);a.__primed=1}catch(e){}}try{vUnlock()}catch(e){}}
+function auUnlock(){try{elUnlock();if(elMode())prerenderSfx()}catch(e){}const a=ac();sndReady=true;if(a&&!a.__primed){try{const b=a.createBuffer(1,1,22050),s=a.createBufferSource();s.buffer=b;s.connect(a.destination);s.start(0);a.__primed=1}catch(e){}}try{vUnlock()}catch(e){}}
 ['pointerdown','pointerup','touchend','click','keydown'].forEach(ev=>document.addEventListener(ev,auUnlock,{capture:true,passive:true}));
-function tone(f,d,type='sine',vol=.2,when=0,slide=0){const a=ac();if(!a||sndMode===2)return;const t=a.currentTime+when,o=a.createOscillator(),g=a.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(slide,t+d);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.006);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g).connect(OUT(a));o.start(t);o.stop(t+d+.03)}
-function noise(d,vol,when=0,freq=2500){const a=ac();if(!a||sndMode===2)return;const t=a.currentTime+when,b=a.createBuffer(1,Math.floor(a.sampleRate*d),a.sampleRate),c=b.getChannelData(0);for(let i=0;i<c.length;i++)c[i]=(Math.random()*2-1)*Math.pow(1-i/c.length,5);const sr=a.createBufferSource();sr.buffer=b;const fl=a.createBiquadFilter();fl.type='bandpass';fl.frequency.value=freq;fl.Q.value=1.4;const g=a.createGain();g.gain.value=vol;sr.connect(fl).connect(g).connect(OUT(a));sr.start(t)}
+function tone(f,d,type='sine',vol=.2,when=0,slide=0){const a=RCTX||ac();if(!a||sndMode===2)return;const t=a.currentTime+when,o=a.createOscillator(),g=a.createGain();o.type=type;o.frequency.setValueAtTime(f,t);if(slide)o.frequency.exponentialRampToValueAtTime(slide,t+d);g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(vol,t+.006);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g).connect(OUT(a));o.start(t);o.stop(t+d+.03)}
+function noise(d,vol,when=0,freq=2500){const a=RCTX||ac();if(!a||sndMode===2)return;const t=a.currentTime+when,b=a.createBuffer(1,Math.floor(a.sampleRate*d),a.sampleRate),c=b.getChannelData(0);for(let i=0;i<c.length;i++)c[i]=(Math.random()*2-1)*Math.pow(1-i/c.length,5);const sr=a.createBufferSource();sr.buffer=b;const fl=a.createBiquadFilter();fl.type='bandpass';fl.frequency.value=freq;fl.Q.value=1.4;const g=a.createGain();g.gain.value=vol;sr.connect(fl).connect(g).connect(OUT(a));sr.start(t)}
 const SFX={pick:()=>{noise(.03,.5,0,4200);tone(1500,.04,'triangle',.08)},unpick:()=>{noise(.03,.35,0,3000);tone(1100,.04,'triangle',.06)},slam:()=>{noise(.12,1.6,0,900);noise(.06,.9,0,2400);tone(180,.12,'sine',.35,0,90)},tock:()=>{noise(.09,1.1,0,1700);tone(1150,.05,'triangle',.12)},draw:()=>noise(.05,.5,0,3800),
  claim:()=>{tone(660,.16,'triangle',.25);tone(990,.28,'triangle',.2,.08)},kong:()=>[523,659,784,1047].forEach((f,i)=>tone(f,.28,'triangle',.18,i*.06)),
  flower:()=>{tone(1047,.16,'sine',.13);tone(1568,.24,'sine',.11,.08)},
@@ -1237,14 +1257,17 @@ let micGateT=null,micGateUntil=0;
 function micGate(ms){if(!V.mic||!(ms>0))return;const until=Date.now()+ms;if(until>micGateUntil)micGateUntil=until}
 const SFXMS={shuffle:350,win:1700,dice:150,deal:250,tock:300,slam:350,draw:250};
 let lastDice=0;
-function sfx(n){if(!sndReady||quiet)return;micGate((SFXMS[n]||450)+250);if(n==='dice'){const t=Date.now();if(t-lastDice<1200)return;lastDice=t}try{SFX[n]&&SFX[n]()}catch(e){}}
+function sfx(n){if(!sndReady||quiet)return;micGate((SFXMS[n]||450)+250);
+ if(elMode()&&sndMode!==2){if(n==='dice'){const t=Date.now();if(t-lastDice<1200)return;lastDice=t}sfxURL(n).then(playEl).catch(()=>{});return}if(n==='dice'){const t=Date.now();if(t-lastDice<1200)return;lastDice=t}try{SFX[n]&&SFX[n]()}catch(e){}}
 let spQ=0,ttsApi=null,ttsBad=0,zhVoice=null;
 function pickZh(){try{const v=speechSynthesis.getVoices();zhVoice=v.find(x=>/^zh[-_](CN|SG|MY)/i.test(x.lang))||v.find(x=>/^zh/i.test(x.lang))||null}catch(e){}}
 try{pickZh();speechSynthesis.onvoiceschanged=pickZh}catch(e){}
 const VBUF={};let vSrc=null;
 function loadVoices(){const a=ac();if(!a||loadVoices.done)return;loadVoices.done=1;for(const k in VOICE){try{const bin=atob(VOICE[k]),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);a.decodeAudioData(u.buffer).then(b=>{VBUF[k]=b}).catch(()=>{})}catch(e){}}}
 document.addEventListener('pointerdown',()=>loadVoices());
+const BURL=new WeakMap();
 function speak(t){if(!sndReady||quiet||sndMode!==0)return;const a=ac(),b=VBUF[t];
+ if(b&&elMode()){let u=BURL.get(b);if(!u){u=wavURL(b,1.3);BURL.set(b,u)}playEl(u);micGate(b.duration*1000+250);return}
  if(a&&b){try{if(vSrc)vSrc.stop()}catch(e){}const s=a.createBufferSource(),g=a.createGain();g.gain.value=1.3;s.buffer=b;s.connect(g).connect(OUT(a));s.start();vSrc=s;micGate(b.duration*1000+250);return}
  micGate(1300);speakLocal(TILE_RE.test(t)?tname(t):t)}
 function speakLocal(t){try{const ss=speechSynthesis;if(spQ>2){ss.cancel();spQ=0}const u=new SpeechSynthesisUtterance(t);u.lang='zh-CN';if(zhVoice)u.voice=zhVoice;u.rate=1.25;u.onend=u.onerror=()=>{spQ=Math.max(0,spQ-1)};spQ++;ss.resume();ss.speak(u)}catch(e){}}
