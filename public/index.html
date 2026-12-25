@@ -76,7 +76,7 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
   <div class="card"><h3>单机练习</h3><p>你对三个电脑，熟悉规则和计台，不需要联网。</p><button id="btnSolo">开始练习</button></div>
  </div>
  <p class="net" id="homeMsg"></p>
- <p class="ver">版本 12-22（修正开麦时的回音沙沙声）</p>
+ <p class="ver">版本 12-25（骰子音效缩短、修正苹果设备开麦时的音效）</p>
 </section>
 
 <style>
@@ -1092,7 +1092,7 @@ function muEnc(f){let x=Math.max(-1,Math.min(1,f))*32767|0;const sg=x<0?128:0;if
 function vNeedRelay(){return voiceList.filter(x=>x.v!==meV).filter(x=>{const P=V.pcs.get(x.v);return!P||P.pc.connectionState!=='connected'}).map(x=>x.v)}
 function rStart(){if(R.proc||!V.stream)return;const c=ac();if(!c||!c.createScriptProcessor)return;
  try{R.src=c.createMediaStreamSource(V.stream);R.proc=c.createScriptProcessor(2048,1,1);R.sink=c.createGain();R.sink.gain.value=0;R.src.connect(R.proc);R.proc.connect(R.sink);R.sink.connect(c.destination)}catch(e){rStop();return}
- R.proc.onaudioprocess=e=>{if(!V.mic||!ws||ws.readyState!==1)return;const inp=e.inputBuffer.getChannelData(0);let q=0;for(let i=0;i<inp.length;i++)q+=inp[i]*inp[i];q=Math.sqrt(q/inp.length);
+ R.proc.onaudioprocess=e=>{if(!V.mic||!ws||ws.readyState!==1)return;if(Date.now()<micGateUntil){R.hang=0;return}/* 游戏音效或转发语音正在播：这段不转发，免得回音绕圈 */const inp=e.inputBuffer.getChannelData(0);let q=0;for(let i=0;i<inp.length;i++)q+=inp[i]*inp[i];q=Math.sqrt(q/inp.length);
   const now=performance.now();if(q>0.01)R.hang=now+500;if(now>R.hang)return;const to=vNeedRelay();if(!to.length)return;
   const ratio=c.sampleRate/RSR,n=Math.floor(inp.length/ratio),o=1+6*to.length,out=new Uint8Array(o+n);out[0]=to.length;
   to.forEach((v,i)=>{for(let k=0;k<6;k++)out[1+6*i+k]=parseInt(v.substr(k*2,2),16)});
@@ -1111,7 +1111,7 @@ function rRecv(buf){const u=new Uint8Array(buf);if(u.length<16)return;let vid=''
 function vApply(){const t=vTrack();for(const P of V.pcs.values())if(P.sender)P.sender.replaceTrack(t).catch(()=>{})}
 function vUnlock(){if(actx&&actx.state!=='running')ac();if(actx&&actx.__el&&actx.__el.paused)actx.__el.play().catch(()=>{});for(const P of V.pcs.values())if(P.audio&&P.audio.paused&&P.audio.srcObject)P.audio.play().catch(()=>{})}
 async function vToggle(){if(local)return toast('单机练习没有语音');if(!vOK())return toast('这个浏览器不支持语音，请用 Chrome 或 Safari');if(V.busy)return;vUnlock();
- if(V.mic){V.mic=false;clearTimeout(micGateT);micGateUntil=0;rStop();if(V.stream){V.stream.getTracks().forEach(t=>t.stop());V.stream=null}V.me=null;vApply();setSess(false);wsend({t:'mic',on:false});vUI();return}
+ if(V.mic){V.mic=false;micGateUntil=0;rStop();if(V.stream){V.stream.getTracks().forEach(t=>t.stop());V.stream=null}V.me=null;vApply();setSess(false);wsend({t:'mic',on:false});vUI();return}
  V.busy=true;vUI();setSess(true);try{V.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});V.mic=true;vApply();ac();V.me=vAn(V.stream);rStart();setTimeout(ac,300);setTimeout(ac,1200);wsend({t:'mic',on:true});toast('麦克风已打开，房间里的人都听得到你')}
  catch(e){setSess(false);toast(e&&(e.name==='NotAllowedError'||e.name==='SecurityError')?'麦克风被拒绝了：请在浏览器设置里允许这个网站使用麦克风':'打不开麦克风，请检查设备')}V.busy=false;vUI()}
 function vAn(ms){const c=ac();if(!c)return null;try{const src=c.createMediaStreamSource(ms),an=c.createAnalyser();an.fftSize=512;src.connect(an);return{an,buf:new Uint8Array(an.fftSize)}}catch(e){return null}}
@@ -1210,7 +1210,8 @@ function avatar(i,bot){const n=++avN;return`<svg viewBox="0 0 120 130">${AVATARS
 /* ---------- 声音 ---------- */
 let actx=null,sndMode=0,sndReady=false;try{sndMode=+(localStorage.getItem('mj_snd')||0)||0}catch(e){}
 /* iPad/iPhone 开麦时，网页音效直接播会没声音；改成跟别人的语音一样，经一个 <audio> 播放 */
-function OUT(a){if(!(WK&&(V.mic||!navigator.audioSession)))return a.destination;try{if(!a.__md){a.__md=a.createMediaStreamDestination();const el=document.createElement('audio');el.autoplay=true;el.setAttribute('playsinline','');el.style.display='none';el.srcObject=a.__md.stream;document.body.appendChild(el);a.__el=el}
+/* 所有设备都直接播放。以前在苹果设备开麦时改走“隐藏 <audio> 播放器”，Safari 在这条路上会出问题（声音卡住重复），已停用 */
+function OUT(a){return a.destination;try{if(!a.__md){a.__md=a.createMediaStreamDestination();const el=document.createElement('audio');el.autoplay=true;el.setAttribute('playsinline','');el.style.display='none';el.srcObject=a.__md.stream;document.body.appendChild(el);a.__el=el}
  if(a.__el.paused)a.__el.play().catch(()=>{});return a.__md}catch(e){return a.destination}}
 /* iPad 静音模式（控制中心的铃铛）会把网页音效静掉；告诉 Safari 这是“播放”类声音就不会被静音，开麦时改成“播放+录音” */
 function setSess(rec){try{const s=navigator.audioSession;if(s){const t=(rec===undefined?V.mic:rec)?'play-and-record':'playback';if(s.type!==t)s.type=t}}catch(e){}}
@@ -1229,14 +1230,12 @@ const SFX={pick:()=>{noise(.03,.5,0,4200);tone(1500,.04,'triangle',.08)},unpick:
  flower:()=>{tone(1047,.16,'sine',.13);tone(1568,.24,'sine',.11,.08)},
  win:()=>{[523,659,784,1047,1319,1568].forEach((f,i)=>tone(f,.45,'triangle',.2,i*.09));for(let i=0;i<14;i++)tone(2200+Math.random()*2200,.12,'sine',.07,.55+i*.07)},
  zha:()=>{tone(220,.55,'sawtooth',.14,0,110);tone(185,.6,'sawtooth',.12,.18,92)},liu:()=>{tone(523,.3,'sine',.15,0,392);tone(392,.4,'sine',.13,.25,262)},
- tense:()=>{for(let i=0;i<4;i++){tone(70,.16,'sine',.5,i*.5);tone(62,.18,'sine',.4,i*.5+.17)}tone(220,2,'triangle',.06,0,660)},shuffle:()=>{for(let i=0;i<16;i++)noise(.045,.7,i*.075,1000+Math.random()*1800)},dice:()=>{[0,.14,.3,.42].forEach((t,i)=>noise(.05,.9-i*.15,t,2200))},deal:()=>noise(.035,.5,0,3000),ding:()=>{tone(880,.12,'sine',.16);tone(1320,.2,'sine',.13,.1)},tick:()=>tone(1250,.04,'square',.05),btn:()=>tone(620,.05,'triangle',.08)};
+ tense:()=>{for(let i=0;i<4;i++){tone(70,.16,'sine',.5,i*.5);tone(62,.18,'sine',.4,i*.5+.17)}tone(220,2,'triangle',.06,0,660)},/* 洗牌、骰子改成很短的声音（以前洗牌 1.2 秒、骰子 0.5 秒的“沙沙”声太吵） */shuffle:()=>{for(let i=0;i<4;i++)noise(.03,.4,i*.06,1400+i*300)},dice:()=>{noise(.035,.55,0,2400);tone(760,.05,'triangle',.07)},deal:()=>noise(.035,.5,0,3000),ding:()=>{tone(880,.12,'sine',.16);tone(1320,.2,'sine',.13,.1)},tick:()=>tone(1250,.04,'square',.05),btn:()=>tone(620,.05,'triangle',.08)};
 /* 防回音：自己的游戏音效在播、或正在播别人转发来的语音时，先把自己的麦克风静音一下，
    免得喇叭的声音被麦克风收进去传出去，在几部机之间绕个不停（“沙沙响不停”） */
 let micGateT=null,micGateUntil=0;
-function micGate(ms){if(!V.mic||!V.stream||!(ms>0))return;const until=Date.now()+ms;if(until<=micGateUntil)return;micGateUntil=until;
- V.stream.getAudioTracks().forEach(t=>t.enabled=false);clearTimeout(micGateT);
- micGateT=setTimeout(()=>{micGateUntil=0;if(V.stream)V.stream.getAudioTracks().forEach(t=>t.enabled=true)},until-Date.now())}
-const SFXMS={shuffle:1300,win:1700,dice:600,deal:250,tock:300,slam:350,draw:250};
+function micGate(ms){if(!V.mic||!(ms>0))return;const until=Date.now()+ms;if(until>micGateUntil)micGateUntil=until}
+const SFXMS={shuffle:350,win:1700,dice:150,deal:250,tock:300,slam:350,draw:250};
 let lastDice=0;
 function sfx(n){if(!sndReady||quiet)return;micGate((SFXMS[n]||450)+250);if(n==='dice'){const t=Date.now();if(t-lastDice<1200)return;lastDice=t}try{SFX[n]&&SFX[n]()}catch(e){}}
 let spQ=0,ttsApi=null,ttsBad=0,zhVoice=null;
