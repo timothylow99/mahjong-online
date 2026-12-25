@@ -5,9 +5,46 @@ const E=require('./engine.js');
 const PORT=process.env.PORT||3000,PUB=path.join(__dirname,'public');
 const TYPES={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon','.webmanifest':'application/manifest+json','.json':'application/json'};
 
+/* ===== 问题回报：手机自动传回来的错误/声音/网络记录，存最近 1000 条；/diag?key=密码 可以看 ===== */
+const DIAG=[],DIAG_KEY=process.env.DIAG_KEY||'',ipHits=new Map();
+const DF=['ts','type','msg','x','v','dev','br','os','pwa','mic','el','sess','ac','room','name','ph','snd'];
+function addDiag(items,ip){if(!Array.isArray(items))return;const now=Date.now();
+  for(const it of items.slice(0,20)){if(!it||typeof it!=='object')continue;const r={at:now,ip:String(ip||'').slice(-12)};
+    for(const k of DF){let x=it[k];if(x===undefined||x===null)continue;if(typeof x==='object')x=JSON.stringify(x);r[k]=typeof x==='boolean'||typeof x==='number'?x:String(x).slice(0,k==='x'?900:300)}
+    if(!r.type)continue;DIAG.push(r);if(r.type!=='info'&&r.type!=='health')console.log('[diag]',r.type,r.dev,r.br,r.v,r.msg,r.x||'')}
+  if(DIAG.length>1000)DIAG.splice(0,DIAG.length-1000)}
+/* 每个人/每个网址每分钟最多收 40 条，防止有人乱送把真正的问题挤掉 */
+function diagRate(key,max,inc){const now=Date.now(),h=ipHits.get(key)||{t:now,n:0};if(now-h.t>60000){h.t=now;h.n=0}const room=Math.max(0,max-h.n);h.n+=inc||1;ipHits.set(key,h);return room}
+setInterval(()=>{const now=Date.now();for(const [k,h] of ipHits)if(now-h.t>120000)ipHits.delete(k)},60000);
+const H=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function keyOK(k){if(!DIAG_KEY||typeof k!=='string')return false;const a=Buffer.from(k),b=Buffer.from(DIAG_KEY);return a.length===b.length&&crypto.timingSafeEqual(a,b)}
+function diagPage(q){const type=q.get('type')||'',list=DIAG.filter(r=>!type||r.type===type).slice(-400).reverse();
+  const T=ts=>new Date(ts).toLocaleString('zh-CN',{timeZone:'Asia/Kuala_Lumpur',hour12:false,month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const day=DIAG.filter(r=>Date.now()-r.at<86400000),cnt={},devs={};for(const r of day){cnt[r.type]=(cnt[r.type]||0)+1;if(r.type==='info'){const d=r.dev+' '+r.br+(r.pwa?'（主画面App）':'');devs[d]=(devs[d]||0)+1}}
+  const NM={error:'程序出错',sound:'声音问题',mic:'麦克风',net:'网络',report:'玩家回报',info:'进房间',health:'声音统计'};
+  const k=encodeURIComponent(q.get('key'));
+  const tabs=['',...Object.keys(NM)].map(t=>`<a class="${t===type?'on':''}" href="/diag?key=${k}${t?'&type='+t:''}">${t?NM[t]:'全部'}${t&&cnt[t]?' ('+cnt[t]+')':''}</a>`).join('');
+  const rows=list.map(r=>`<tr class="t-${H(r.type)}"><td>${H(T(r.ts||r.at))}</td><td>${H(NM[r.type]||r.type)}</td><td><b>${H(r.msg)}</b>${r.x?`<div class="x">${H(r.x)}</div>`:''}</td><td>${H(r.name)}<div class="x">房 ${H(r.room)} · ${H(r.ph)}</div></td><td>${H(r.dev)} ${H(r.os)}<div class="x">${H(r.br)}${r.pwa?' · 主画面App':''}</div></td><td>${H(r.v)}<div class="x">麦:${r.mic?'开':'关'} · ${r.el?'小音档':'直接播'} · 声音:${H(r.ac)}${r.sess?' · '+H(r.sess):''}</div></td></tr>`).join('');
+  return `<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>麻将 · 问题回报</title><style>
+body{font:14px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;margin:0;background:#f6f3ee;color:#222}header{background:#3a1a0a;color:#ffe9b0;padding:14px 18px}h1{margin:0;font-size:20px}
+.sum{display:flex;flex-wrap:wrap;gap:8px;padding:12px 18px}.card{background:#fff;border:1px solid #e5dccd;border-radius:10px;padding:8px 12px}.card b{font-size:18px}
+nav{padding:0 18px 8px;display:flex;gap:6px;flex-wrap:wrap}nav a{padding:4px 10px;border-radius:14px;background:#fff;border:1px solid #ddd;color:#333;text-decoration:none}nav a.on{background:#3a1a0a;color:#fff}
+table{border-collapse:collapse;width:100%;background:#fff}td{border-top:1px solid #eee;padding:6px 8px;vertical-align:top}.x{color:#888;font-size:12px;word-break:break-all}
+tr.t-error td:nth-child(2),tr.t-sound td:nth-child(2){color:#c0392b;font-weight:700}tr.t-report td:nth-child(2){color:#8e44ad;font-weight:700}tr.t-info,tr.t-health{opacity:.7}
+@media(max-width:700px){td:nth-child(6){display:none}}</style></head><body><header><h1>🀄 问题回报</h1><div>最近 24 小时 · 服务器重启或重新部署后会清空 · 时间为马来西亚时间</div></header>
+<div class="sum"><div class="card">进房间 <b>${cnt.info||0}</b></div><div class="card">程序出错 <b>${cnt.error||0}</b></div><div class="card">声音问题 <b>${cnt.sound||0}</b></div><div class="card">网络 <b>${cnt.net||0}</b></div><div class="card">玩家回报 <b>${cnt.report||0}</b></div></div>
+<div class="sum">${Object.entries(devs).sort((a,b)=>b[1]-a[1]).map(([d,n])=>`<div class="card">${H(d)} <b>${n}</b></div>`).join('')||'<div class="card">还没有人进房间</div>'}</div>
+<nav>${tabs}</nav><table>${rows||'<tr><td>还没有记录</td></tr>'}</table></body></html>`}
 const server=http.createServer((req,res)=>{
-  let p=decodeURIComponent((req.url||'/').split('?')[0]);
+  let u,p;try{u=new URL(req.url||'/','http://x');p=decodeURIComponent(u.pathname)}catch(e){res.writeHead(400);return res.end()}
   if(p==='/health'){res.writeHead(200);return res.end('ok')}
+  if(p==='/diag'&&req.method==='POST'){const ip=(req.headers['x-forwarded-for']||req.socket.remoteAddress||'').split(',')[0].trim();let body='';
+    req.on('data',c=>{body+=c;if(body.length>20000)req.destroy()});req.on('end',()=>{try{const it=JSON.parse(body).items;if(Array.isArray(it)){const n=diagRate('ip:'+ip,40,it.length);if(n)addDiag(it.slice(0,n),ip)}}catch(e){}res.writeHead(204);res.end()});return}
+  if(p==='/diag'||p==='/diag.json'){
+    if(!DIAG_KEY){res.writeHead(503,{'Content-Type':'text/plain; charset=utf-8'});return res.end('还没设定诊断密码：请在 Render 的 Environment 加上 DIAG_KEY')}
+    if(!keyOK(u.searchParams.get('key'))){res.writeHead(403,{'Content-Type':'text/plain; charset=utf-8'});return res.end('密码不对')}
+    if(p==='/diag.json'){res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});return res.end(JSON.stringify(DIAG))}
+    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex'});return res.end(diagPage(u.searchParams))}
   if(p==='/')p='/index.html';
   const f=path.join(PUB,path.normalize(p));
   if(!f.startsWith(PUB)){res.writeHead(403);return res.end()}
@@ -100,6 +137,7 @@ wss.on('connection',ws=>{
       for(const t of room.members.values())if(t.vid===m.to&&t.ws&&t!==me){send(t.ws,{t:'rtc',from:me.vid,fg:me.gen,d:m.d});break}return}
     bucket=Math.min(30,bucket+(now-last)/100);last=now;if(--bucket<0)return;
     if(m.t==='mic'){const room=ws.code&&rooms.get(ws.code),me=room&&room.members.get(ws.pid);if(me&&me.ws===ws){me.mic=!!m.on;broadcast(room)}return}
+    if(m.t==='diag'){if(!Array.isArray(m.items))return;if(!ws.__did)ws.__did=crypto.randomBytes(6).toString('hex');const n=diagRate('ws:'+(ws.pid||ws.__did),40,m.items.length);if(n)addDiag(m.items.slice(0,n),ws.pid);return}
     if(m.t==='hello'){if(typeof m.pid!=='string'||!/^[A-Za-z0-9]{8,40}$/.test(m.pid))return send(ws,{t:'err',m:'身份无效，请刷新页面'});
       ws.pid=m.pid;ws.name=clean(m.name)||'玩家';
       const code=pidRoom.get(ws.pid),room=code&&rooms.get(code);if(room&&!canWatch(room,ws.pid)){room.members.delete(ws.pid);pidRoom.delete(ws.pid);send(ws,{t:'hi',now,room:null});return send(ws,{t:'err',m:'观战室满了（最多 2 人观战）'})}
