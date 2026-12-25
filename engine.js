@@ -32,9 +32,9 @@ function addFlower(st,s,t,log){const a=flowerKongs(st.flowers[s]);st.flowers[s].
  if(b.ak>a.ak)addLog(st,[s,'花杠（暗杠）']);else if(b.mk>a.mk)addLog(st,[s,'花杠（明杠）'])}
 function drawTile(st,s,back){let fl=false;for(;;){if(st.wall.length<=RESERVE)return null;const t=back?st.wall.pop():st.wall.shift();if(isBonus(t)){addFlower(st,s,t,true);back=true;fl=true;continue}st.hands[s].push(t);st.repDraw=fl;return t}}
 function startHand(st,now){const w=makeWall();
- Object.assign(st,{wall:w,hands:[[],[],[],[]],melds:[[],[],[],[]],flowers:[[],[],[],[]],discards:[[],[],[],[]],front:[[],[],[],[]],nd:[0,0,0,0],anyMeld:false,last:null,claims:null,result:null,phase:'play',kongDraw:false,log:[],ban:null});
+ Object.assign(st,{startRep:[[],[],[],[]],wall:w,hands:[[],[],[],[]],melds:[[],[],[],[]],flowers:[[],[],[],[]],discards:[[],[],[],[]],front:[[],[],[],[]],nd:[0,0,0,0],anyMeld:false,last:null,claims:null,result:null,phase:'play',kongDraw:false,log:[],ban:null});
  for(let i=0;i<4;i++){const s=(st.dealer+i)%4;for(let k=0;k<(i?13:14);k++)st.hands[s].push(w.shift())}
- for(let i=0;i<4;i++){const s=(st.dealer+i)%4,h=st.hands[s];let b;while((b=h.findIndex(isBonus))>=0){addFlower(st,s,h.splice(b,1)[0],false);drawTile(st,s,true)}}st.repDraw=false;
+ for(let i=0;i<4;i++){const s=(st.dealer+i)%4,h=st.hands[s];let b;while((b=h.findIndex(isBonus))>=0){addFlower(st,s,h.splice(b,1)[0],false);const r=drawTile(st,s,true);if(r)st.startRep[s].push(r)}}st.repDraw=false;
  const dh=st.hands[st.dealer];st.turn=st.dealer;st.stage='discard';st.drawn=dh[dh.length-1];st.ts=now+INTRO_MS;st.deadline=now+INTRO_MS+TURN_MS;st.handNo=(st.handNo||0)+1;
  for(let i=0;i<4;i++)if(checkEight(st,(st.dealer+i)%4,now))return}
 function checkEight(st,s,now){if(st.phase==='play'&&st.flowers[s].length===8&&Object.values(counts(st.hands[s])).some(c=>c>=2)){finishWin(st,[{seat:s,tiles:st.hands[s].slice(),items:[['八张花，直接胡',4]],raw:4,tai:4}],true,null,now);return true}return false}

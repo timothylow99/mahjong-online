@@ -68,6 +68,8 @@ function view(room,pid){
   const st=room.st,me=seatOf(room,pid),v=Object.assign({},st),open=st.phase==='end'||st.phase==='over';
   delete v.seqs;delete v.chatTs;delete v.taunt;delete v.hist;
   if(st.hands&&!open)v.hands=st.hands.map((h,i)=>i===me?h:h.map(()=>'?'));
+  /* 开局补花补到的牌：只给本人看（画面要照实演补花） */
+  if(st.startRep)v.startRep=st.startRep.map((r,i)=>i===me?r:[]);
   if(st.wall)v.wall=new Array(st.wall.length).fill(0);
   if(st.claims){const c={opts:{},resp:{}};if(st.claims.rob)c.rob=st.claims.rob;if(me>=0){if(st.claims.opts[me])c.opts[me]=st.claims.opts[me];if(st.claims.resp[me])c.resp[me]=st.claims.resp[me]}v.claims=c}
   if(st.turn!==me&&!open)v.drawn=null;
