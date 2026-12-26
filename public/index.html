@@ -78,7 +78,7 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
   <div class="card"><h3>单机练习</h3><p>你对三个电脑，熟悉规则和计台，不需要联网。</p><button id="btnSolo">开始练习</button></div>
  </div>
  <p class="net" id="homeMsg"></p>
- <p class="ver">版本 12-25-D（补花动画照实显示） · <button class="linkbtn" id="btnReport">🛠 回报问题</button></p>
+ <p class="ver">版本 12-26（拿掉骰子声和洗牌声） · <button class="linkbtn" id="btnReport">🛠 回报问题</button></p>
 </section>
 
 <style>
@@ -1153,7 +1153,7 @@ function renderPick(st){const p=pickView(st.pick);if(!p)return;const me=mySeat()
   :`<div class="pkt-f${once('pkf'+k,st.handNo+':'+p.round+':'+t+':'+who)?' nf':''}"><span class="pkt-z">${WN[+t[1]-1]}</span><span class="pkt-who">${who!=null?nm(who):''}</span></div>`}).join(''):'<div class="pkhint">掷完骰子后，这里会摆出东南西北四张牌</div>';
  const rb=$('pkRoll');rb.hidden=!(p.stage==='roll'&&p.need.includes(me)&&!p.cur[me]);
  /* 骰子声：只在自己掷出来的那一下响，别人（包括电脑）掷不响，免得一直响 */
- if(me>=0&&p.rolls[me]){const n=p.rolls[me].length;if(!n)anim.pkr=0;else if(once('pkr',n))sfx('dice')}
+ if(me>=0&&p.rolls[me]){const n=p.rolls[me].length;if(!n)anim.pkr=0;else once('pkr',n)}
  if(p.stage==='choose'&&mine&&once('pkm',p.turn))sfx('ding');
  if(p.taken.some(x=>x!==null)&&once('pkt',p.taken.join()))sfx('flower')}
 
@@ -1259,7 +1259,7 @@ let micGateT=null,micGateUntil=0;
 function micGate(ms){if(!V.mic||!(ms>0))return;const until=Date.now()+ms;if(until>micGateUntil)micGateUntil=until}
 const SFXMS={shuffle:350,win:1700,dice:150,deal:250,tock:300,slam:350,draw:250};
 /* ===== 自动错误回报：出错、声音没播出、麦克风打不开、网络卡住时，把情况传回服务器（不含任何手牌） ===== */
-const DV='12-25-D';const SND={req:0,wa:0,el:0,elPlay:0,elOk:0,elFail:0,noEl:0,ctxOff:0};
+const DV='12-26';const SND={req:0,wa:0,el:0,elPlay:0,elOk:0,elFail:0,noEl:0,ctxOff:0};
 let DQ=[],dSeen={},dCnt=0,dTimer=null,dRoom=null;
 function devInfo(){const u=navigator.userAgent||'';const d=/iPad/.test(u)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)?'iPad':/iPhone/.test(u)?'iPhone':/Android/.test(u)?'安卓':/Mac/.test(u)?'Mac':/Windows/.test(u)?'Windows':/Linux/.test(u)?'Linux':'其他';
  const b=/MicroMessenger/.test(u)?'微信':/CriOS|Chrome/.test(u)?'Chrome':/FxiOS|Firefox/.test(u)?'Firefox':/Safari/.test(u)?'Safari':'其他';const os=(u.match(/OS (\d+[_.]\d+)/)||u.match(/Android (\d+(\.\d+)?)/)||[])[1]||'';
@@ -1276,7 +1276,7 @@ function dReport(){const t=prompt('遇到什么问题？写一句就好（例如
  let el='';try{el=ELPOOL.map(x=>x.__ok?'ok':'x').join('')}catch(e){}
  diag('report',t.trim()||'(没写内容)',{snd:SND,pool:el,ws:ws?ws.readyState:-1,relay:(()=>{try{return vNeedRelay().length}catch(e){return -1}})(),screen:innerWidth+'x'+innerHeight});dFlush();toast('已经送出，谢谢！')}
 let lastDice=0;
-function sfx(n){if(!sndReady||quiet)return;micGate((SFXMS[n]||450)+250);if(sndMode!==2){SND.req++;if(!elMode()){if(actx&&actx.state!=='running'){SND.ctxOff++;diag('sound','声音系统没在运行（'+actx.state+'）')}else SND.wa++}}
+function sfx(n){if(n==='dice'||n==='shuffle')return;if(!sndReady||quiet)return;micGate((SFXMS[n]||450)+250);if(sndMode!==2){SND.req++;if(!elMode()){if(actx&&actx.state!=='running'){SND.ctxOff++;diag('sound','声音系统没在运行（'+actx.state+'）')}else SND.wa++}}
  if(elMode()&&sndMode!==2){SND.el++;if(n==='dice'){const t=Date.now();if(t-lastDice<1200)return;lastDice=t}sfxURL(n).then(playEl).catch(()=>{});return}if(n==='dice'){const t=Date.now();if(t-lastDice<1200)return;lastDice=t}try{SFX[n]&&SFX[n]()}catch(e){}}
 let spQ=0,ttsApi=null,ttsBad=0,zhVoice=null;
 function pickZh(){try{const v=speechSynthesis.getVoices();zhVoice=v.find(x=>/^zh[-_](CN|SG|MY)/i.test(x.lang))||v.find(x=>/^zh/i.test(x.lang))||null}catch(e){}}
@@ -1315,9 +1315,9 @@ function playIntro(){const g=$('game'),bd=g.querySelector('.board'),st=cur(),me0
   myFl.slice(0,F).forEach(f=>seq.splice(Math.floor(Math.random()*(seq.length+1)),0,tile(f,'flw')))};
  let qi=0;const give=n=>{if(!seq)build();for(let c=0;c<n&&qi<seq.length;c++)dh.insertAdjacentHTML('beforeend',seq[qi++])};
  /* 开局声音减量：洗牌 1 次、砌牌 3 下、发牌每 3 下响 1 次，免得整段都是沙沙声、听起来像骰子一直响 */
- setTimeout(()=>sfx('shuffle'),0);
- setTimeout(()=>{$('itxt').textContent='砌牌';W.classList.add('up');for(let i=0;i<3;i++)setTimeout(()=>sfx('deal'),i*140)},1400);
- setTimeout(()=>{$('itxt').textContent='掷骰子';d.classList.add('roll');sfx('dice')},2400);
+ /* 开局动画完全不出洗牌、砌牌、骰子、发牌声（大家反映骰子声太多），只在骰子点数出来时“叮”一声 */
+ setTimeout(()=>{$('itxt').textContent='砌牌';W.classList.add('up')},1400);
+ setTimeout(()=>{$('itxt').textContent='掷骰子';d.classList.add('roll')},2400);
  /* 骰子点数：庄家算 1，逆时针数到第几家，从那家门前（右手边）数第几墩开始拿 */
  const wAbs=((st?st.dealer:0)+(sum-1))%4,wRel=(wAbs-me+4)%4;
  /* 牌墙顺时针连成一圈：自己 → 上家(左) → 对家 → 下家(右)；每面墙都从那家的右手边往左数 */
@@ -1326,7 +1326,7 @@ function playIntro(){const g=$('game'),bd=g.querySelector('.board'),st=cur(),me0
  setTimeout(()=>{$('itxt').innerHTML=`骰子 ${sum} 点 · 从<em>${wAbs===me0?'你':nm(wAbs)}</em>门前第 ${sum} 墩开始拿牌`;W.querySelector('.w'+wRel).classList.add('pick');for(let j=0;j<sum;j++){const e=ring[wIdx*18+j];e&&e.classList.add('skip')}ring[pos]&&ring[pos].classList.add('start');sfx('ding')},3050);
  setTimeout(()=>{$('itxt').textContent='发牌';d.classList.add('dealt');const dr=st?((st.dealer-me+4)%4):0;
   const takes=[];for(let rd=0;rd<4;rd++)for(let p=0;p<4;p++)takes.push({r:(dr+p)%4,n:rd<3?4:1});
-  takes.forEach((t,i)=>setTimeout(()=>{if(t.n===4){for(let j=0;j<2;j++){const e=ring[(pos+j)%72];e&&e.classList.add('gone')}pos=(pos+2)%72}else if(half){half.classList.add('gone');half=null;pos=(pos+1)%72}else{half=ring[pos%72];half&&half.classList.add('half')}if(i%3===0)sfx('deal');
+  takes.forEach((t,i)=>setTimeout(()=>{if(t.n===4){for(let j=0;j<2;j++){const e=ring[(pos+j)%72];e&&e.classList.add('gone')}pos=(pos+2)%72}else if(half){half.classList.add('gone');half=null;pos=(pos+1)%72}else{half=ring[pos%72];half&&half.classList.add('half')}
    if(t.r===0)give(t.n);if(i===takes.length-1)setTimeout(()=>give(99),150)},i*105))},4000);
  setTimeout(()=>{if(!myFl.length)return;$('itxt').textContent='补花';dh.querySelectorAll('.flw').forEach((e,i)=>setTimeout(()=>{e.classList.add('fout');sfx('flower');if(i===0)speak('补花')},i*160))},5950);
  setTimeout(()=>{if(!myFl.length)return;dh.querySelectorAll('.flw').forEach(e=>e.remove());repl.forEach((x,i)=>setTimeout(()=>{dh.insertAdjacentHTML('beforeend',x.replace('class="tl','class="tl drop'));sfx('deal')},i*120))},6550);
