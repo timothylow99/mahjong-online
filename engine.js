@@ -55,7 +55,7 @@ function scoreHand(st,s,tiles,self,wt){const ms=st.melds[s],fl=st.flowers[s],sw=
  if(self&&s===st.dealer&&st.nd.every(x=>!x)&&!st.anyMeld)return{items:[['天胡',5]],raw:5,tai:5};
  if(s!==st.dealer&&!st.nd[s]&&!st.anyMeld)return{items:[['地胡',4]],raw:4,tai:4};
  const common=[];const zh=fl.filter(x=>+x[1]===sw).length;if(zh)common.push(['正花 ×'+zh,zh]);
- if(fl.length>=7)common.push([fl.length+' 张花',4]);else for(const k of'fg')if([1,2,3,4].every(n=>fl.includes(k+n)))common.push([k==='f'?'梅兰菊竹一整套':'春夏秋冬一整套',4]);
+ if(fl.length>=7)common.push([fl.length+' 张花',4]);else for(const k of'fg')if([1,2,3,4].every(n=>fl.includes(k+n)))common.push([k==='f'?'花暗杠（梅兰菊竹一整套）':'花暗杠（春夏秋冬一整套）',1]);/* 家乡规矩：一整套花 = 花暗杠 1 台（7 张花才满台） */
  if(self&&st.kongDraw)common.push(['杠上开花',1]);else if(self&&st.repDraw)common.push(['补花自摸（杠上开花）',1]);
  if(self&&st.wall.length<=RESERVE)common.push(['海底捞月',1]);
  const all=tiles.concat(...ms.map(m=>m.tiles));const su=new Set(all.filter(t=>t[0]!=='z').map(t=>t[0])),hz=all.some(t=>t[0]==='z');
