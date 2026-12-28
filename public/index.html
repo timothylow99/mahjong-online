@@ -85,7 +85,7 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
   <div class="card"><h3>单机练习</h3><p>你对三个电脑，熟悉规则和计台，不需要联网。</p><button id="btnSolo">开始练习</button></div>
  </div>
  <p class="net" id="homeMsg"></p>
- <p class="ver">版本 12-28-E（公开战绩榜） · <button class="linkbtn" id="btnReport">🛠 回报问题</button></p>
+ <p class="ver">版本 12-29-A（修正同帐号两台装置互抢） · <button class="linkbtn" id="btnReport">🛠 回报问题</button></p>
 </section>
 
 <style>
@@ -108,7 +108,7 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
  <div class="row"><button class="hot" id="btnStart">开始游戏</button><button class="alt" id="btnFill">空位全部加电脑</button><button class="alt" id="btnStand">离座</button><div class="specroom" id="specRoom" hidden></div></div>
  <p class="net" id="lbMsg"></p>
 </section>
-<div id="pwDlg" class="pwdlg hide" role="dialog" aria-modal="true" aria-labelledby="pwT"><div class="pwbox"><h3 id="pwT">输入房间密码</h3><p id="pwMsg"></p><input id="inPwJoin" class="pin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••" aria-label="4 位数字密码"><div class="row"><button class="alt" id="pwCancel">取消</button><button class="hot" id="pwOk">进入</button></div><button class="pwnone" id="pwNone" hidden>不需要密码，直接创建</button></div></div>
+<div id="parkDlg" class="pwdlg hide" role="dialog" aria-modal="true" aria-labelledby="parkT"><div class="pwbox"><h3 id="parkT">这里先暂停了</h3><p>你的帐号在<b>另一台装置或另一个分页</b>进了这个房间，为了不让两边抢位子，这里已经停止连线。</p><p>要在这里继续打，按下面的按钮（另一边就会停下来）。不用的话把这个分页关掉就好。</p><div class="row"><button class="hot" id="parkGo">在这里继续玩</button></div></div></div><div id="pwDlg" class="pwdlg hide" role="dialog" aria-modal="true" aria-labelledby="pwT"><div class="pwbox"><h3 id="pwT">输入房间密码</h3><p id="pwMsg"></p><input id="inPwJoin" class="pin" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" autocomplete="off" placeholder="••••" aria-label="4 位数字密码"><div class="row"><button class="alt" id="pwCancel">取消</button><button class="hot" id="pwOk">进入</button></div><button class="pwnone" id="pwNone" hidden>不需要密码，直接创建</button></div></div>
 <div id="statsDlg" class="histdlg hide" role="dialog" aria-modal="true" aria-labelledby="statsT"><div class="histbox"><div class="hhead"><h3 id="statsT">我的战绩</h3><button class="alt" id="statsX" aria-label="关闭">关闭</button></div><div id="statsBody">载入中…</div></div></div>
 <div id="histDlg" class="histdlg hide" role="dialog" aria-modal="true" aria-labelledby="histT"><div class="histbox"><div class="hhead"><h3 id="histT">历史记录</h3><button class="alt" id="histCopy">复制记录</button><button class="alt" id="histX" aria-label="关闭">关闭</button></div><div id="histBody"></div></div></div>
 <section id="pick" class="hide">
@@ -1036,9 +1036,9 @@ function wsend(o){if(ws&&ws.readyState===1){ws.send(JSON.stringify(o));return tr
 function act(a){if(local){if(apply(myId(),a))commit()}else wsend({t:'act',a})}
 function commit(){render()}
 /* 卡住检测：时间早就到了、服务器却好几秒没传新状态来 → 连线被堵住了，直接换一条新连线（不用重新进房） */
-let lastJson=Date.now(),lastKick=0;
+let lastJson=Date.now(),lastKick=0,parked=false;
 setInterval(()=>{if(local||!code||!ws||ws.readyState!==1||document.hidden)return;const now=Date.now();
-  if(now-lastJson>3500&&now-lastKick>8000){lastKick=now;diag('net','网络卡住，自动换新连线',{quiet:now-lastJson});toast('网络卡了一下，正在重新连线…');const w=ws;w.onclose=null;try{w.close()}catch(e){}wsOK=false;connect()}},1000);
+  if(!parked&&now-lastJson>3500&&now-lastKick>8000){lastKick=now;diag('net','网络卡住，自动换新连线',{quiet:now-lastJson});toast('网络卡了一下，正在重新连线…');const w=ws;w.onclose=null;try{w.close()}catch(e){}wsOK=false;connect()}},1000);
 /* 服务器重启后找不到房间：把手机保管的加密备份交回去，恢复到上一局打完的时候 */
 let restTried={};
 async function tryRestore(c){try{const s=JSON.parse(localStorage.getItem('mj_snap')||'null');if(!s||s.code!==c||Date.now()-s.ts>864e5||Date.now()-(restTried[c]||0)<20000)return false;restTried[c]=Date.now();
@@ -1051,7 +1051,9 @@ function authUI(){const on=AU.on;$('authCard').classList.toggle('hide',!on);$('n
 function authGate(){const c=$('authCard');if(!c)return;const g=!!(AU.on&&!AU.me&&!AU.tok&&view==='home');if(g&&c.parentNode!==document.body){if(!AU.ph)AU.ph=document.createComment('authCard');c.parentNode.insertBefore(AU.ph,c);document.body.appendChild(c);setTimeout(()=>{const u=$('inUser');if(u&&!c.contains(document.activeElement))try{u.focus({preventScroll:true})}catch(e){}},80)}else if(!g&&AU.ph&&AU.ph.parentNode&&c.parentNode===document.body)AU.ph.parentNode.insertBefore(c,AU.ph);document.body.classList.toggle('authgate',g);{const gi=$('gateInv');if(gi){const hc=(location.hash||'').slice(1).toUpperCase();const ic=AU.pend||wantJoin||(/^[A-Z]{4}$/.test(hc)?hc:'');gi.textContent=ic?'🀄 朋友邀请你进房间 '+ic+'，登录或注册后会自动进去':'';gi.classList.toggle('hide',!(g&&ic))}}$('authT').textContent=g?'欢迎！请先登录或注册':(AU.me?'我的帐号':'登录')}
 function authFocus(){if(view!=='home'&&!local)return;const el=$('inUser');if(el&&!AU.me){el.scrollIntoView({block:'center',behavior:'smooth'});setTimeout(()=>el.focus(),300)}}
 function authClear(){AU.tok='';AU.me=null;try{localStorage.removeItem('mj_token')}catch(e){}authUI()}
-function relink(){try{if(ws){ws.onclose=null;ws.close()}}catch(e){}wsOK=false;connect()}
+function park(){parked=true;diag('net','同一个帐号在别处进了房间，这里暂停');try{if(ws){ws.onclose=null;ws.close()}}catch(e){}wsOK=false;$('net').textContent='已暂停';try{vOff()}catch(e){}$('parkDlg').classList.remove('hide')}
+function unpark(re){const was=parked;parked=false;$('parkDlg').classList.add('hide');if(re&&was){$('net').textContent='连线中…';lastJson=Date.now();connect()}}
+function relink(){unpark(false);try{if(ws){ws.onclose=null;ws.close()}}catch(e){}wsOK=false;connect()}
 async function authDo(kind){const u=$('inUser').value.trim(),p=$('inPass').value;$('authErr').textContent='';
  if(!u||!p){$('authErr').textContent='请输入用户名和密码';return}
  const b=[$('btnLogin'),$('btnReg')];b.forEach(x=>x.disabled=true);
@@ -1092,12 +1094,12 @@ $('statsBody').addEventListener('click',async e=>{
  try{const j=await bdApi('/api/game?id='+encodeURIComponent(id)+'&uid='+encodeURIComponent(b.dataset.gu||''));
   row.firstElementChild.innerHTML=`<table class="sttab gdtab">${j.hands.map(x=>{const d=x.data||{},nm=d.names||[],w=d.win||[];const res=w.length?w.map(q=>esc(nm[q.s]||'?')+' '+q.tai+'台').join('、')+(d.self?' 自摸':d.from!=null?' · '+esc(nm[d.from]||'?')+' 放枪':''):(d.t==='zha'?'诈胡':'流局');
    return `<tr><td>${esc(d.w||'')} 第${x.n}局</td><td>${res}<div class="gdpay">${(d.pay||[]).map((p,i)=>`<span>${esc(nm[i]||'')} ${fmtS(Math.round(p))}</span>`).join('')}</div></td></tr>`}).join('')||'<tr><td>没有记录</td></tr>'}</table>`}catch(e){row.firstElementChild.innerHTML='载入失败'}});
-$('btnStats').onclick=statsOpen;$('btnBoard').onclick=()=>boardShow('all');$('statsX').onclick=()=>$('statsDlg').classList.add('hide');$('statsDlg').addEventListener('click',e=>{if(e.target.id==='statsDlg')$('statsDlg').classList.add('hide')});
+$('parkGo').onclick=()=>unpark(true);$('btnStats').onclick=statsOpen;$('btnBoard').onclick=()=>boardShow('all');$('statsX').onclick=()=>$('statsDlg').classList.add('hide');$('statsDlg').addEventListener('click',e=>{if(e.target.id==='statsDlg')$('statsDlg').classList.add('hide')});
 function connect(){lastJson=Date.now();const url=(location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws';
  try{ws=new WebSocket(url)}catch(e){return setTimeout(connect,2000)}
  ws.onopen=()=>{wsOK=true;wsend({t:'hello',pid,name:myName,token:AU.tok||undefined});$('net').textContent='已连线';$('btnCreate').disabled=false;$('btnJoin').disabled=false;
   if(wantJoin){const c=wantJoin;wantJoin=null;AU.last=c;wsend({t:'join',code:c})}};
- ws.onclose=()=>{wsOK=false;$('net').textContent='连线中断，重连中…';setTimeout(connect,1500)};
+ ws.onclose=()=>{wsOK=false;if(parked)return;$('net').textContent='连线中断，重连中…';setTimeout(()=>{if(!parked)connect()},1500)};
  ws.binaryType='arraybuffer';
  ws.onmessage=ev=>{if(ev.data instanceof ArrayBuffer)return rRecv(ev.data);lastJson=Date.now();let m;try{m=JSON.parse(ev.data)}catch(e){return}
   if(m.t==='hi'){skew=m.now-Date.now();if(!m.room&&code&&!local&&!wantJoin)tryRestore(code).then(()=>wsend({t:'join',code}))}
@@ -1112,7 +1114,7 @@ function connect(){lastJson=Date.now();const url=(location.protocol==='https:'?'
   else if(m.t==='hist'){histData=Array.isArray(m.h)?m.h:[];renderHist()}
   else if(m.t==='err'){const mm=/^找不到房间 ([A-Z]{4})/.exec(m.m||'');if(mm){tryRestore(mm[1]).then(ok=>{if(ok)wsend({t:'join',code:mm[1]});else{toast(m.m+'（房间已经关闭）');if(code===mm[1]&&!local)goHome()}})}else toast(m.m)}
   else if(m.t==='needpw'){pwAsk(m.code,m.msg)}
-  else if(m.t==='kicked'){toast('你在别的窗口打开了这个房间')}}}
+  else if(m.t==='kicked'){park()}}}
 function createRoom(){if(!wsOK)return toast('还没连上服务器');local=false;isHost=false;hostSt=null;wsend({t:'create',pw:createPw||''})}
 function joinRoom(c){c=String(c).toUpperCase().trim();AU.last=c;if(!/^[A-Z]{4}$/.test(c))return toast('房间号是 4 个字母');local=false;isHost=false;hostSt=null;if(wsOK)wsend({t:'join',code:c});else wantJoin=c}
 function solo(){primed=false;local=true;isHost=true;code=null;hostSt=newGame([{uid:'local',ai:false},{ai:true,n:1},{ai:true,n:2},{ai:true,n:3}]);startPick(hostSt,Date.now());render()}
@@ -1336,7 +1338,7 @@ let micGateT=null,micGateUntil=0;
 function micGate(ms){if(!V.mic||!(ms>0))return;const until=Date.now()+ms;if(until>micGateUntil)micGateUntil=until}
 const SFXMS={shuffle:350,win:1700,dice:150,deal:250,tock:300,slam:350,draw:250};
 /* ===== 自动错误回报：出错、声音没播出、麦克风打不开、网络卡住时，把情况传回服务器（不含任何手牌） ===== */
-const DV='12-28-E';const SND={req:0,wa:0,el:0,elPlay:0,elOk:0,elFail:0,noEl:0,ctxOff:0};
+const DV='12-29-A';const SND={req:0,wa:0,el:0,elPlay:0,elOk:0,elFail:0,noEl:0,ctxOff:0};
 let DQ=[],dSeen={},dCnt=0,dTimer=null,dRoom=null;
 function devInfo(){const u=navigator.userAgent||'';const d=/iPad/.test(u)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)?'iPad':/iPhone/.test(u)?'iPhone':/Android/.test(u)?'安卓':/Mac/.test(u)?'Mac':/Windows/.test(u)?'Windows':/Linux/.test(u)?'Linux':'其他';
  const b=/MicroMessenger/.test(u)?'微信':/CriOS|Chrome/.test(u)?'Chrome':/FxiOS|Firefox/.test(u)?'Firefox':/Safari/.test(u)?'Safari':'其他';const os=(u.match(/OS (\d+[_.]\d+)/)||u.match(/Android (\d+(\.\d+)?)/)||[])[1]||'';
