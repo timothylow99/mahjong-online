@@ -78,7 +78,7 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
   <div class="card"><h3>单机练习</h3><p>你对三个电脑，熟悉规则和计台，不需要联网。</p><button id="btnSolo">开始练习</button></div>
  </div>
  <p class="net" id="homeMsg"></p>
- <p class="ver">版本 12-26-B（一整套花改为花暗杠 1 台） · <button class="linkbtn" id="btnReport">🛠 回报问题</button></p>
+ <p class="ver">版本 12-26-C（服务器重启不断局） · <button class="linkbtn" id="btnReport">🛠 回报问题</button></p>
 </section>
 
 <style>
@@ -1021,6 +1021,10 @@ function commit(){render()}
 let lastJson=Date.now(),lastKick=0;
 setInterval(()=>{if(local||!code||!ws||ws.readyState!==1||document.hidden)return;const now=Date.now();
   if(now-lastJson>3500&&now-lastKick>8000){lastKick=now;diag('net','网络卡住，自动换新连线',{quiet:now-lastJson});toast('网络卡了一下，正在重新连线…');const w=ws;w.onclose=null;try{w.close()}catch(e){}wsOK=false;connect()}},1000);
+/* 服务器重启后找不到房间：把手机保管的加密备份交回去，恢复到上一局打完的时候 */
+let restTried={};
+async function tryRestore(c){try{const s=JSON.parse(localStorage.getItem('mj_snap')||'null');if(!s||s.code!==c||Date.now()-s.ts>864e5||Date.now()-(restTried[c]||0)<20000)return false;restTried[c]=Date.now();
+ const r=await fetch('/restore',{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({d:s.d})}).then(x=>x.json());if(r&&r.ok){delete restTried[c];diag('net','服务器重启后恢复房间',{already:!!r.already});return true}}catch(e){}return false}
 function connect(){lastJson=Date.now();const url=(location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws';
  try{ws=new WebSocket(url)}catch(e){return setTimeout(connect,2000)}
  ws.onopen=()=>{wsOK=true;wsend({t:'hello',pid,name:myName});$('net').textContent='已连线';$('btnCreate').disabled=false;$('btnJoin').disabled=false;
@@ -1028,12 +1032,14 @@ function connect(){lastJson=Date.now();const url=(location.protocol==='https:'?'
  ws.onclose=()=>{wsOK=false;$('net').textContent='连线中断，重连中…';setTimeout(connect,1500)};
  ws.binaryType='arraybuffer';
  ws.onmessage=ev=>{if(ev.data instanceof ArrayBuffer)return rRecv(ev.data);lastJson=Date.now();let m;try{m=JSON.parse(ev.data)}catch(e){return}
-  if(m.t==='hi'){skew=m.now-Date.now();if(!m.room&&code&&!local&&!wantJoin)wsend({t:'join',code})}
+  if(m.t==='hi'){skew=m.now-Date.now();if(!m.room&&code&&!local&&!wantJoin)tryRestore(code).then(()=>wsend({t:'join',code}))}
+ if(m.t==='snap'){try{localStorage.setItem('mj_snap',JSON.stringify({code:m.code,ts:m.ts,d:m.d}))}catch(e){}return}
+ if(m.t==='info'){toast(m.m);return}
   else if(m.t==='room'){if(local)return;if(m.code&&m.code!==dRoom){dRoom=m.code;setTimeout(()=>diag('info','进入房间'),3000)}if(typeof m.now==='number')skew=m.now-Date.now();if(code!==m.code){primed=false;code=m.code;try{history.replaceState(null,'','#'+code)}catch(e){}}
    roomLocked=!!m.locked;roomPw=m.pw||'';roomOwner=m.owner;meV=m.me||null;myGen=m.gen|0;voiceList=m.voice||[];names=m.names||{};online=m.online||{};roomSt=m.st;render();vSync()}
   else if(m.t==='rtc'){vSignal(m)}
   else if(m.t==='hist'){histData=Array.isArray(m.h)?m.h:[];renderHist()}
-  else if(m.t==='err'){toast(m.m)}
+  else if(m.t==='err'){const mm=/^找不到房间 ([A-Z]{4})/.exec(m.m||'');if(mm){tryRestore(mm[1]).then(ok=>{if(ok)wsend({t:'join',code:mm[1]});else{toast(m.m+'（房间已经关闭）');if(code===mm[1]&&!local)goHome()}})}else toast(m.m)}
   else if(m.t==='needpw'){pwAsk(m.code,m.msg)}
   else if(m.t==='kicked'){toast('你在别的窗口打开了这个房间')}}}
 function createRoom(){if(!wsOK)return toast('还没连上服务器');local=false;isHost=false;hostSt=null;wsend({t:'create',pw:createPw||''})}
@@ -1050,7 +1056,7 @@ function pwClose(){$('pwDlg').classList.add('hide');pwCode=null}
 function pwChk(){const i=$('inPwJoin'),v=i.value.replace(/[^0-9]/g,'').slice(0,4);if(i.value!==v)i.value=v;$('pwOk').disabled=v.length!==4}
 function pwGo(){const v=$('inPwJoin').value;if(!/^[0-9]{4}$/.test(v))return $('inPwJoin').focus();$('pwDlg').classList.add('hide');
  if(pwMode==='join'){if(wsOK)wsend({t:'join',code:pwCode,pw:v})}else if(pwMode==='create'){createPw=v;createRoom()}else{wsend({t:'setpw',pw:v});toast('密码已改成 '+v)}}
-function goHome(){histData=[];histClose();primed=false;vOff();if(!local&&code)wsend({t:'leave'});isHost=false;hostSt=null;roomSt=null;local=false;code=null;sel=null;try{history.replaceState(null,'',location.pathname+location.search)}catch(e){try{location.hash=''}catch(_){}}show('home')}
+function goHome(){histData=[];histClose();primed=false;vOff();if(!local&&code){wsend({t:'leave'});try{localStorage.removeItem('mj_snap')}catch(e){}}isHost=false;hostSt=null;roomSt=null;local=false;code=null;sel=null;try{history.replaceState(null,'',location.pathname+location.search)}catch(e){try{location.hash=''}catch(_){}}show('home')}
 
 /* ---------- 在线语音（WebRTC 点对点，服务器只转发连线信息） ---------- */
 const ICE={iceServers:[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']},{urls:'stun:stun.cloudflare.com:3478'}]};
@@ -1259,7 +1265,7 @@ let micGateT=null,micGateUntil=0;
 function micGate(ms){if(!V.mic||!(ms>0))return;const until=Date.now()+ms;if(until>micGateUntil)micGateUntil=until}
 const SFXMS={shuffle:350,win:1700,dice:150,deal:250,tock:300,slam:350,draw:250};
 /* ===== 自动错误回报：出错、声音没播出、麦克风打不开、网络卡住时，把情况传回服务器（不含任何手牌） ===== */
-const DV='12-26-B';const SND={req:0,wa:0,el:0,elPlay:0,elOk:0,elFail:0,noEl:0,ctxOff:0};
+const DV='12-26-C';const SND={req:0,wa:0,el:0,elPlay:0,elOk:0,elFail:0,noEl:0,ctxOff:0};
 let DQ=[],dSeen={},dCnt=0,dTimer=null,dRoom=null;
 function devInfo(){const u=navigator.userAgent||'';const d=/iPad/.test(u)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)?'iPad':/iPhone/.test(u)?'iPhone':/Android/.test(u)?'安卓':/Mac/.test(u)?'Mac':/Windows/.test(u)?'Windows':/Linux/.test(u)?'Linux':'其他';
  const b=/MicroMessenger/.test(u)?'微信':/CriOS|Chrome/.test(u)?'Chrome':/FxiOS|Firefox/.test(u)?'Firefox':/Safari/.test(u)?'Safari':'其他';const os=(u.match(/OS (\d+[_.]\d+)/)||u.match(/Android (\d+(\.\d+)?)/)||[])[1]||'';
