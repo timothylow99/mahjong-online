@@ -51,6 +51,14 @@ async function userStats(uid){
   const days=(await dq(`select to_char(h.played at time zone 'Asia/Kuala_Lumpur','YYYY-MM-DD') d,sum(hp.score)::int score,count(*)::int hands from hand_players hp join hands h on h.id=hp.hand_id where hp.uid=$1 group by 1 order by 1 desc limit 90`,[uid])).rows;
   const games=(await dq(`select g.id,g.room,g.players,min(h.played) started,max(h.played) ended,sum(hp.score)::int score,count(*)::int hands from hand_players hp join hands h on h.id=hp.hand_id join games g on g.id=h.game_id where hp.uid=$1 group by g.id order by max(h.played) desc limit 100`,[uid])).rows;
   return {total:t.total,hands:t.hands,wins:t.wins,fang:t.fang,days,games}}
+const RANGE_SQL={all:'true',today:"(h.played at time zone 'Asia/Kuala_Lumpur')::date=(now() at time zone 'Asia/Kuala_Lumpur')::date",week:"h.played>now()-interval '7 days'",month:"h.played>now()-interval '30 days'"};
+async function playerBoard(range){const rg=RANGE_SQL[range]?range:'all';
+  return (await dq(`with x as (select hp.uid,hp.score,hp.seat,h.data,h.played from hand_players hp join hands h on h.id=hp.hand_id where ${RANGE_SQL[rg]})
+   select u.id,u.uname name,coalesce(sum(x.score),0)::int total,count(x.uid)::int hands,
+   count(x.uid) filter (where exists(select 1 from jsonb_array_elements(coalesce(x.data->'win','[]')) w where (w->>'s')::int=x.seat))::int wins,
+   count(x.uid) filter (where coalesce(x.data->>'self','')<>'true' and (x.data->>'from')::int=x.seat and jsonb_array_length(coalesce(x.data->'win','[]'))>0)::int fang,
+   max(x.played) last
+   from users u left join x on x.uid=u.id where not u.disabled group by u.id ${rg==='all'?'':'having count(x.uid)>0'} order by (count(x.uid)>0) desc,total desc,hands desc,u.id limit 500`)).rows}
 async function gameHands(uid,gid){return (await dq(`select h.hand_no n,h.played,h.data,hp.seat,hp.score from hand_players hp join hands h on h.id=hp.hand_id where hp.uid=$1 and h.game_id=$2 order by h.id`,[uid,gid])).rows}
 function readJSON(req,max=20000){return new Promise(ok=>{let b='';req.on('data',c=>{b+=c;if(b.length>max)req.destroy()});req.on('end',()=>{try{ok(JSON.parse(b))}catch(e){ok(null)}});req.on('error',()=>ok(null))})}
 function jres(res,code,o){res.writeHead(code,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(o))}
@@ -78,8 +86,12 @@ async function apiAuth(p,req,res,ip){
   if(p==='/api/logout'){if(u){const th=sha(bearer(req));sessCache.delete(th);await dq('delete from sessions where th=$1',[th]).catch(()=>{})}return jres(res,200,{ok:1})}
   if(!u)return jres(res,401,{err:'请先登录'});
   if(p==='/api/me')return jres(res,200,{user:u});
-  if(p==='/api/stats')return jres(res,200,await userStats(u.id));
-  if(p==='/api/game'){const gid=new URL(req.url,'http://x').searchParams.get('id')||'';return jres(res,200,{hands:await gameHands(u.id,gid)})}
+  const qs=new URL(req.url,'http://x').searchParams;
+  const tuid=()=>{const v=qs.get('uid');return v&&/^\d{1,9}$/.test(v)?+v:u.id};
+  if(p==='/api/players')return jres(res,200,{range:RANGE_SQL[qs.get('range')]?qs.get('range'):'all',players:await playerBoard(qs.get('range'))});
+  if(p==='/api/stats'){const id=tuid();const r=(await dq('select id,uname from users where id=$1 and not disabled',[id])).rows[0];if(!r)return jres(res,404,{err:'找不到这个玩家'});
+    return jres(res,200,Object.assign({id:r.id,name:r.uname},await userStats(r.id)))}
+  if(p==='/api/game'){const gid=String(qs.get('id')||'').slice(0,60);return jres(res,200,{hands:await gameHands(tuid(),gid)})}
   return jres(res,404,{err:'not found'})}
 /* ===== 管理页（用 DIAG_KEY 保护）：看全部玩家、战绩，重设密码、停用帐号 ===== */
 function formBody(req){return new Promise(ok=>{let b='';req.on('data',c=>{b+=c;if(b.length>8000)req.destroy()});req.on('end',()=>ok(new URLSearchParams(b)));req.on('error',()=>ok(new URLSearchParams()))})}
