@@ -1,5 +1,5 @@
 /* 四人麻将联机服务器：房间、发牌、判定、计分、电脑玩家、计时全部在服务器上运行 */
-const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto');
+const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto'),zlib=require('zlib');
 const {WebSocketServer}=require('ws');
 const E=require('./engine.js');
 const PORT=process.env.PORT||3000,PUB=path.join(__dirname,'public');
@@ -38,6 +38,9 @@ tr.t-error td:nth-child(2),tr.t-sound td:nth-child(2){color:#c0392b;font-weight:
 const server=http.createServer((req,res)=>{
   let u,p;try{u=new URL(req.url||'/','http://x');p=decodeURIComponent(u.pathname)}catch(e){res.writeHead(400);return res.end()}
   if(p==='/health'){res.writeHead(200);return res.end('ok')}
+  if(p==='/restore'&&req.method==='POST'){const ip=(req.headers['x-forwarded-for']||req.socket.remoteAddress||'').split(',')[0].trim();let body='';
+    req.on('data',c=>{body+=c;if(body.length>3e6)req.destroy()});req.on('end',()=>{let r={err:'rate'};if(diagRate('rs:'+ip,20,1)){try{r=restoreRoom(JSON.parse(body).d)}catch(e){r={err:'bad'}}}
+      res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify(r))});return}
   if(p==='/diag'&&req.method==='POST'){const ip=(req.headers['x-forwarded-for']||req.socket.remoteAddress||'').split(',')[0].trim();let body='';
     req.on('data',c=>{body+=c;if(body.length>20000)req.destroy()});req.on('end',()=>{try{const it=JSON.parse(body).items;if(Array.isArray(it)){const n=diagRate('ip:'+ip,40,it.length);if(n)addDiag(it.slice(0,n),ip)}}catch(e){}res.writeHead(204);res.end()});return}
   if(p==='/diag'||p==='/diag.json'){
@@ -92,10 +95,29 @@ function voice(room){const v=[];for(const m of room.members.values())if(m.ws)v.p
 /* 自动入座：还在等人时，有空位就让没主动选观战的人坐下（按进房先后）。按了「离座/去观战」或被房主请下来的人(m.watch)不会被拉回去 */
 function autoSeat(room){const st=room.st;if(st.phase!=='lobby')return;
   const W=room.watch||new Set();for(const [pid,m] of room.members){if(!m.ws||W.has(pid)||seatOf(room,pid)>=0)continue;const i=st.seats.findIndex(x=>!x);if(i<0)break;E.lobbyStep(st,pid,pid===room.owner,{type:'sit',seat:i},Date.now())}}
+/* ===== 不断局：每打完一局，把房间加密备份交给每个人的手机保管；服务器重启后由手机交回来恢复 =====
+   用 Render 上设的密码（SNAP_KEY，没设就用 DIAG_KEY）加密 + 防篡改：玩家看不到里面的牌，也改不了积分 */
+const SNAP_SECRET=process.env.SNAP_KEY||process.env.DIAG_KEY||'';
+const SK=SNAP_SECRET?crypto.createHash('sha256').update('mj-snap|'+SNAP_SECRET).digest():null;
+function seal(o){const iv=crypto.randomBytes(12),c=crypto.createCipheriv('aes-256-gcm',SK,iv);const ct=Buffer.concat([c.update(zlib.deflateRawSync(Buffer.from(JSON.stringify(o)))),c.final()]);return Buffer.concat([iv,c.getAuthTag(),ct]).toString('base64')}
+function unseal(s){const b=Buffer.from(String(s),'base64');if(b.length<40)throw new Error('short');const d=crypto.createDecipheriv('aes-256-gcm',SK,b.subarray(0,12));d.setAuthTag(b.subarray(12,28));
+  return JSON.parse(zlib.inflateRawSync(Buffer.concat([d.update(b.subarray(28)),d.final()]),{maxOutputLength:8e6}).toString())}
+function snapRoom(room){if(!SK)return;const st=room.st;if(!['lobby','end','over'].includes(st.phase))return;
+  const key=[st.phase,st.handNo,(st.scores||[]).join(),JSON.stringify(st.seats.map(x=>x&&(x.uid||(x.ai?'ai':'')))),room.owner,room.pw||'',(st.hist||[]).length].join('|');
+  if(room.snapKey!==key){room.snapKey=key;try{room.snap={ts:Date.now(),d:seal({v:1,ts:Date.now(),code:room.code,pw:room.pw||'',owner:room.owner,known:[...(room.known||[])],
+    members:[...room.members].map(([pid,m])=>({pid,name:m.name,vid:m.vid})),watch:[...(room.watch||[])],st})};room.snapSeq=(room.snapSeq||0)+1}catch(e){console.log('snap fail',e.message);return}}
+  for(const m of room.members.values())if(m.ws&&m.snapSeq!==room.snapSeq){m.snapSeq=room.snapSeq;send(m.ws,{t:'snap',code:room.code,ts:room.snap.ts,d:room.snap.d})}}
+function restoreRoom(d){if(!SK)return{err:'off'};let o;try{o=unseal(d)}catch(e){return{err:'bad'}}
+  if(!o||o.v!==1||!o.code||!o.st||Date.now()-o.ts>24*3600*1000)return{err:'old'};if(rooms.has(o.code))return{ok:1,code:o.code,already:1};
+  const now=Date.now(),room={code:o.code,pw:o.pw||'',pwBad:[],known:new Set(o.known||[]),owner:o.owner,members:new Map(),st:o.st,endAt:0,touched:now,watch:new Set(o.watch||[]),restoredAt:now};
+  for(const x of o.members||[]){if(!x||!x.pid)continue;room.members.set(x.pid,{name:x.name||'玩家',ws:null,vid:x.vid||newVid(),gen:0,mic:false,off:now});if(!pidRoom.has(x.pid))pidRoom.set(x.pid,o.code)}
+  (room.st.seats||[]).forEach(x=>{if(x&&x.uid)x.dc=true});rooms.set(o.code,room);console.log('[restore] room',o.code,'phase',room.st.phase,'hand',room.st.handNo);return{ok:1,code:o.code}}
 function broadcast(room){autoSeat(room);const nm=names(room),on=online(room),vc=voice(room),now=Date.now(),ow=vidOf(room,room.owner);
   for(const [pid,m] of room.members)if(m.ws){const st=view(room,pid);if(st.seats)st.seats=st.seats.map(x=>x&&x.uid?Object.assign({},x,{uid:vidOf(room,x.uid)}):x);
     const hl=(room.st.hist||[]).length;if(m.histN!==hl){m.histN=hl;send(m.ws,{t:'hist',h:room.st.hist||[]})}
-    send(m.ws,{t:'room',code:room.code,locked:!!room.pw,pw:pid===room.owner?room.pw:undefined,owner:ow,me:m.vid,gen:m.gen,names:nm,online:on,voice:vc,now,st})}}
+    send(m.ws,{t:'room',code:room.code,locked:!!room.pw,pw:pid===room.owner?room.pw:undefined,owner:ow,me:m.vid,gen:m.gen,names:nm,online:on,voice:vc,now,st});
+    if(room.restoredAt&&!m.toldRestore&&now-room.restoredAt<10*60*1000){m.toldRestore=1;send(m.ws,{t:'info',m:'服务器刚重新启动，已经帮大家回到上一局打完的时候，积分都在'})}}
+  snapRoom(room)}
 
 function attach(room,ws){const pid=ws.pid;if(room.known)room.known.add(pid);
   const old=pidRoom.get(pid);if(old&&old!==room.code)detach(ws,true);
@@ -186,7 +208,7 @@ wss.on('connection',ws=>{
 setInterval(()=>{const now=Date.now();
   for(const room of rooms.values()){const st=room.st;if(![...room.members.values()].some(m=>m.ws))continue;
     if(st.phase==='play'||st.phase==='pick'){let n=0;while(n<3&&E.hostTick(st,now))n++;if(n){room.touched=now;broadcast(room)}}
-    if(st.phase==='end'){if(!room.endAt)room.endAt=now;else if(now-room.endAt>30000){E.lobbyStep(st,room.owner,true,{type:'next'},now);room.endAt=0;broadcast(room)}}
+    if(st.phase==='end'&&[...room.members.values()].some(x=>x.ws)){if(!room.endAt)room.endAt=now;else if(now-room.endAt>30000){E.lobbyStep(st,room.owner,true,{type:'next'},now);room.endAt=0;broadcast(room)}}
   }},250);
 /* 小心跳：房间里每 1.5 秒发一个很小的讯息，手机那边好几秒收不到就知道连线堵住了，会自己换新连线 */
 setInterval(()=>{const hb=JSON.stringify({t:'hb'});for(const ws of wss.clients)if(ws.code&&ws.readyState===1&&ws.bufferedAmount<1e6)try{ws.send(hb)}catch(e){}},1500);
