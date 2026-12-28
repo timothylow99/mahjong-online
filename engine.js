@@ -1,5 +1,5 @@
 /*ENGINE*/
-const CLAIM_MS=15000,TURN_MS=20000,INTRO_MS=7400,RESERVE=14,YJ='s1';
+const CLAIM_MS=15000,TURN_MS=30000,INTRO_MS=7400,RESERVE=14,YJ='s1';
 const NUM='一二三四五六七八九',ZN='东南西北中发白',FN='梅兰菊竹',GN='春夏秋冬';
 const TILE_RE=/^([mps][1-9]|z[1-7]|[fg][1-4])$/;
 const isBonus=t=>t[0]==='f'||t[0]==='g';
@@ -90,7 +90,9 @@ const kongPts=(st,s)=>{const f=flowerKongs(st.flowers[s]);return st.melds[s].red
 function settle(st){const r=st.result,R={},add=(c,f,t,v)=>{if(!v||f===t)return;R[c]=R[c]||[0,0,0,0];R[c][f]-=v;R[c][t]+=v};
  const W=r.type==='win'?r.winners.map(w=>w.seat):[],non=[0,1,2,3].filter(s=>!W.includes(s));
  if(r.type==='win')for(const w of r.winners){const p=price(w.tai);w.price=p;
-  if(r.self){for(let o=0;o<4;o++)add('胡牌',o,w.seat,p)}else{add('胡牌',r.from,w.seat,p);for(const o of non)if(o!==r.from)add('胡牌',o,w.seat,p/2)}}
+  if(r.self){for(let o=0;o<4;o++)add('胡牌',o,w.seat,p)}else{add('胡牌',r.from,w.seat,p);
+   /* 另外两家各付一半；如果那家自己也胡了（一炮三响），他那一半由放枪的人包赔 */
+   for(let o=0;o<4;o++){if(o===r.from||o===w.seat)continue;add('胡牌',W.includes(o)?r.from:o,w.seat,p/2)}}}
  if(r.type==='zha'){for(let o=0;o<4;o++)if(o!==r.seat)add('诈胡',r.seat,o,r.from==null?32:o===r.from?32:16)}
  if(r.type!=='draw'){const yj=yjOwn(st),tai=[0,1,2,3].map(s=>nwTai(st,s));r.yj=yj;r.nt=tai;r.ntw=[0,1,2,3].map(s=>nwTaiWhy(st,s));
   for(const w of W)for(let o=0;o<4;o++)add('赢家幺鸡',o,w,yj[w]);
