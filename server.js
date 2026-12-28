@@ -39,7 +39,7 @@ async function recFlush(){if(recBusy||!recQ.length)return;recBusy=true;
   try{await dbInit();while(recQ.length){const j=recQ[0];
     await dq('insert into games(id,room,players) values($1,$2,$3) on conflict(id) do update set updated=now(),players=$3',[j.gid,j.room,JSON.stringify(j.names)]);
     const r=await dq('insert into hands(game_id,hand_no,data) values($1,$2,$3) returning id',[j.gid,j.n,JSON.stringify(j.data)]);
-    for(let s=0;s<4;s++)if(j.seats[s])await dq('insert into hand_players(hand_id,uid,seat,score) values($1,$2,$3,$4) on conflict do nothing',[r.rows[0].id,j.seats[s],s,Math.round((j.data.pay||[])[s]||0)]);
+    for(let s=0;s<4;s++)if(j.seats[s])await dq('insert into hand_players(hand_id,uid,seat,score) select $1,$2,$3,$4 where exists(select 1 from users where id=$2) on conflict do nothing',[r.rows[0].id,j.seats[s],s,Math.round((j.data.pay||[])[s]||0)]);
     recQ.shift()}}
   catch(e){console.log('[db] 记录失败，稍后重试',e.message);const j=recQ[0];if(j&&++j.tries>50)recQ.shift();setTimeout(()=>{recBusy=false;recFlush()},15000);return}
   recBusy=false}
@@ -98,7 +98,7 @@ function formBody(req){return new Promise(ok=>{let b='';req.on('data',c=>{b+=c;i
 const ADM_CSS=`body{font:14px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;margin:0;background:#f6f3ee;color:#222}header{background:#3a1a0a;color:#ffe9b0;padding:14px 18px}h1{margin:0;font-size:20px}header a{color:#ffe9b0}
 main{padding:14px 18px}table{border-collapse:collapse;width:100%;background:#fff;margin:8px 0 18px}td,th{border-top:1px solid #eee;padding:6px 8px;text-align:left;vertical-align:top}th{background:#faf7f2;font-weight:600}
 .pos{color:#1e8449;font-weight:700}.neg{color:#c0392b;font-weight:700}.card{display:inline-block;background:#fff;border:1px solid #e5dccd;border-radius:10px;padding:8px 14px;margin:0 8px 8px 0}.card b{font-size:20px}
-form{display:inline}button,input{font:inherit}input[type=text]{width:110px}.muted{color:#888;font-size:12px}`;
+form{display:inline}.delf{display:block;margin-top:4px}.danger{color:#fff;background:#c0392b;border:1px solid #a93226;border-radius:4px}button,input{font:inherit}input[type=text]{width:110px}.muted{color:#888;font-size:12px}`;
 const sc=n=>`<span class="${n>0?'pos':n<0?'neg':''}">${n>0?'+':''}${n}</span>`;
 const TKL=ts=>ts?new Date(ts).toLocaleString('zh-CN',{timeZone:'Asia/Kuala_Lumpur',hour12:false,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';
 function statsHTML(s,link){return `<div><span class="card">总积分 <b>${sc(s.total)}</b></span><span class="card">打了 <b>${s.hands}</b> 局</span><span class="card">胡牌 <b>${s.wins}</b> 次</span><span class="card">放枪 <b>${s.fang}</b> 次</span></div>
@@ -113,6 +113,10 @@ async function adminRoute(p,req,res,u){
   if(req.method==='POST'){const f=await formBody(req);if(!keyOK(f.get('key'))){res.writeHead(403,{'Content-Type':'text/plain; charset=utf-8'});return res.end('密码不对')}
     if(!DB){res.writeHead(503);return res.end('no db')}const uid=+f.get('uid'),k=encodeURIComponent(f.get('key'));let msg='';
     if(p==='/admin/reset'){const np=String(f.get('pw')||'');if(np.length<6||np.length>64)msg='新密码要 6–64 个字';else{await dq('update users set pw=$1 where id=$2',[await hashPw(np),uid]);await dropSessions(uid);msg='已重设密码，他要用新密码重新登录'}}
+    if(p==='/admin/delete'){const r=(await dq('select uname from users where id=$1',[uid])).rows[0];
+      if(!r)msg='找不到这个玩家（可能已经删掉了）';
+      else if(String(f.get('confirm')||'').trim()!==r.uname)msg='没有删除：确认栏要输入完全一样的用户名「'+r.uname+'」';
+      else{await dropSessions(uid);const n=(await dq('delete from hand_players where uid=$1',[uid])).rowCount;await dq('delete from users where id=$1',[uid]);msg='已永久删除 '+r.uname+(n?'（清掉他 '+n+' 局的记录）':'')+'，这个用户名可以重新注册'}}
     if(p==='/admin/toggle'){const r=await dq('update users set disabled=not disabled where id=$1 returning disabled',[uid]);await dropSessions(uid);msg=r.rows[0]&&r.rows[0].disabled?'已停用':'已恢复'}
     res.writeHead(303,{Location:'/admin?key='+k+'&msg='+encodeURIComponent(msg)});return res.end()}
   if(!keyOK(u.searchParams.get('key'))){res.writeHead(403,{'Content-Type':'text/plain; charset=utf-8'});return res.end('密码不对')}
@@ -128,7 +132,8 @@ async function adminRoute(p,req,res,u){
   return page('玩家管理',top+`<main>${msg?`<p class="card">${H(msg)}</p>`:''}<p>共 ${rows.length} 位玩家（按总积分排）</p><table><tr><th>用户名</th><th>总积分</th><th>局数</th><th>注册</th><th>最后登录</th><th>状态</th><th>管理</th></tr>
    ${rows.map(r=>`<tr><td><a href="/admin/user?key=${k}&uid=${r.id}">${H(r.uname)}</a></td><td>${sc(r.total)}</td><td>${r.hands}</td><td class="muted">${TKL(r.created)}</td><td class="muted">${TKL(r.last_login)}</td><td>${r.disabled?'<span class="neg">已停用</span>':'正常'}</td>
    <td><form method="post" action="/admin/reset"><input type="hidden" name="key" value="${H(key)}"><input type="hidden" name="uid" value="${r.id}"><input type="text" name="pw" placeholder="新密码" minlength="6" maxlength="64" required> <button>重设密码</button></form>
-   <form method="post" action="/admin/toggle" onsubmit="return confirm('确定吗？')"><input type="hidden" name="key" value="${H(key)}"><input type="hidden" name="uid" value="${r.id}"> <button>${r.disabled?'恢复':'停用'}</button></form></td></tr>`).join('')||'<tr><td>还没有人注册</td></tr>'}</table></main>`)}
+   <form method="post" action="/admin/toggle" onsubmit="return confirm('确定吗？')"><input type="hidden" name="key" value="${H(key)}"><input type="hidden" name="uid" value="${r.id}"> <button>${r.disabled?'恢复':'停用'}</button></form>
+   <form method="post" action="/admin/delete" class="delf"><input type="hidden" name="key" value="${H(key)}"><input type="hidden" name="uid" value="${r.id}"><input type="text" name="confirm" placeholder="打用户名确认" autocomplete="off" required> <button class="danger">永久删除</button></form></td></tr>`).join('')||'<tr><td>还没有人注册</td></tr>'}</table></main>`)}
 /* ===== 问题回报：手机自动传回来的错误/声音/网络记录，存最近 1000 条；/diag?key=密码 可以看 ===== */
 const DIAG=[],DIAG_KEY=process.env.DIAG_KEY||'',ipHits=new Map();
 const DF=['ts','type','msg','x','v','dev','br','os','pwa','mic','el','sess','ac','room','name','ph','snd'];
