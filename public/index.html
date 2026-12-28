@@ -78,7 +78,7 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
   <div class="card"><h3>单机练习</h3><p>你对三个电脑，熟悉规则和计台，不需要联网。</p><button id="btnSolo">开始练习</button></div>
  </div>
  <p class="net" id="homeMsg"></p>
- <p class="ver">版本 12-26-C（服务器重启不断局） · <button class="linkbtn" id="btnReport">🛠 回报问题</button></p>
+ <p class="ver">版本 12-28-B（出牌时间 30 秒） · <button class="linkbtn" id="btnReport">🛠 回报问题</button></p>
 </section>
 
 <style>
@@ -616,7 +616,7 @@ body.showrules #rules{display:block!important;position:fixed;inset:4%;z-index:9;
    <div><span>3 台</span><b>16 · 8</b></div><div><span>3.5 台</span><b>24 · 12</b></div>
    <div><span>4 台（满台）</span><b>32 · 16</b></div><div><span>5 台（十三幺、天胡）</span><b>64 · 32</b></div>
   </div>
-  <p>自摸：三家都按放枪的价钱付。满台 4 台封顶，只有十三幺和天胡算 5 台。一炮多响由离放枪最近的人截胡；一炮三响三家都胡，各按自己的台数收，之后庄家连庄。</p>
+  <p>自摸：三家都按放枪的价钱付。满台 4 台封顶，只有十三幺和天胡算 5 台。一炮多响由离放枪最近的人截胡；一炮三响三家都胡，各按自己的台数收，另外两家该付的一半也由放枪的人包赔（例如三家都屁胡，放枪的人付 4×3＝12），之后庄家连庄。</p>
   <h3 style="margin:10px 0 4px">牌型台数</h3>
   <div class="rg">
    <div><span>平胡（全顺子，一张花都不能有，将不能是算台的字；放枪胡要听两门，卡隆、单吊、边张要自摸）</span><b>2.5 台</b></div><div><span>平胡 + 全场无花</span><b>满台</b></div>
@@ -644,7 +644,7 @@ body.showrules #rules{display:block!important;position:fixed;inset:4%;z-index:9;
   </ul>
   <h3 style="margin:10px 0 4px">流程</h3>
   <ul>
-   <li>144 张牌，最后 14 张不摸。只能吃上家。吃牌后紧接着打的那张，不能打吃进来的牌，也不能打同一搭子另一头的牌（例：4、5 条吃 3 条，就不能打 3 条和 6 条）。碰牌后紧接着打的那张，也不能打同一张牌。出牌限时 20 秒，超时自动打出刚摸的牌（碰、吃后没有摸牌就打最右边那张）；吃碰胡限时 15 秒，超时当作“过”。没有托管，掉线的玩家也一样按时间到自动出牌。</li>
+   <li>144 张牌，最后 14 张不摸。只能吃上家。吃牌后紧接着打的那张，不能打吃进来的牌，也不能打同一搭子另一头的牌（例：4、5 条吃 3 条，就不能打 3 条和 6 条）。碰牌后紧接着打的那张，也不能打同一张牌。出牌限时 30 秒，超时自动打出刚摸的牌（碰、吃后没有摸牌就打最右边那张）；吃碰胡限时 15 秒，超时当作“过”。没有托管，掉线的玩家也一样按时间到自动出牌。</li>
    <li>庄家胡牌或流局都连庄，输赢不另外加。东南西北四圈打完一场结束。</li>
   </ul>
  </details>
@@ -774,7 +774,7 @@ ${shine(P3)}`;
 
 return[A0,A1,A2,A3]})();
 /*ENGINE*/
-const CLAIM_MS=15000,TURN_MS=20000,INTRO_MS=7400,RESERVE=14,YJ='s1';
+const CLAIM_MS=15000,TURN_MS=30000,INTRO_MS=7400,RESERVE=14,YJ='s1';
 const NUM='一二三四五六七八九',ZN='东南西北中发白',FN='梅兰菊竹',GN='春夏秋冬';
 const TILE_RE=/^([mps][1-9]|z[1-7]|[fg][1-4])$/;
 const isBonus=t=>t[0]==='f'||t[0]==='g';
@@ -865,7 +865,9 @@ const kongPts=(st,s)=>{const f=flowerKongs(st.flowers[s]);return st.melds[s].red
 function settle(st){const r=st.result,R={},add=(c,f,t,v)=>{if(!v||f===t)return;R[c]=R[c]||[0,0,0,0];R[c][f]-=v;R[c][t]+=v};
  const W=r.type==='win'?r.winners.map(w=>w.seat):[],non=[0,1,2,3].filter(s=>!W.includes(s));
  if(r.type==='win')for(const w of r.winners){const p=price(w.tai);w.price=p;
-  if(r.self){for(let o=0;o<4;o++)add('胡牌',o,w.seat,p)}else{add('胡牌',r.from,w.seat,p);for(const o of non)if(o!==r.from)add('胡牌',o,w.seat,p/2)}}
+  if(r.self){for(let o=0;o<4;o++)add('胡牌',o,w.seat,p)}else{add('胡牌',r.from,w.seat,p);
+   /* 另外两家各付一半；如果那家自己也胡了（一炮三响），他那一半由放枪的人包赔 */
+   for(let o=0;o<4;o++){if(o===r.from||o===w.seat)continue;add('胡牌',W.includes(o)?r.from:o,w.seat,p/2)}}}
  if(r.type==='zha'){for(let o=0;o<4;o++)if(o!==r.seat)add('诈胡',r.seat,o,r.from==null?32:o===r.from?32:16)}
  if(r.type!=='draw'){const yj=yjOwn(st),tai=[0,1,2,3].map(s=>nwTai(st,s));r.yj=yj;r.nt=tai;r.ntw=[0,1,2,3].map(s=>nwTaiWhy(st,s));
   for(const w of W)for(let o=0;o<4;o++)add('赢家幺鸡',o,w,yj[w]);
@@ -1265,7 +1267,7 @@ let micGateT=null,micGateUntil=0;
 function micGate(ms){if(!V.mic||!(ms>0))return;const until=Date.now()+ms;if(until>micGateUntil)micGateUntil=until}
 const SFXMS={shuffle:350,win:1700,dice:150,deal:250,tock:300,slam:350,draw:250};
 /* ===== 自动错误回报：出错、声音没播出、麦克风打不开、网络卡住时，把情况传回服务器（不含任何手牌） ===== */
-const DV='12-26-C';const SND={req:0,wa:0,el:0,elPlay:0,elOk:0,elFail:0,noEl:0,ctxOff:0};
+const DV='12-28-B';const SND={req:0,wa:0,el:0,elPlay:0,elOk:0,elFail:0,noEl:0,ctxOff:0};
 let DQ=[],dSeen={},dCnt=0,dTimer=null,dRoom=null;
 function devInfo(){const u=navigator.userAgent||'';const d=/iPad/.test(u)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)?'iPad':/iPhone/.test(u)?'iPhone':/Android/.test(u)?'安卓':/Mac/.test(u)?'Mac':/Windows/.test(u)?'Windows':/Linux/.test(u)?'Linux':'其他';
  const b=/MicroMessenger/.test(u)?'微信':/CriOS|Chrome/.test(u)?'Chrome':/FxiOS|Firefox/.test(u)?'Firefox':/Safari/.test(u)?'Safari':'其他';const os=(u.match(/OS (\d+[_.]\d+)/)||u.match(/Android (\d+(\.\d+)?)/)||[])[1]||'';
