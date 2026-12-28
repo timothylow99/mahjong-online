@@ -36,7 +36,7 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
 .linkbtn{background:none;border:0;padding:0;color:inherit;font:inherit;text-decoration:underline;cursor:pointer}
 .chatp .rep{opacity:.8;font-size:.9em}
 .ver{margin-top:18px;font-size:12px;color:rgba(255,233,176,.55);text-align:center}
-</style>
+.gatetip{display:none}body.authgate .gatetip{display:block}body.authgate .nogatetip{display:none}body.authgate::before{content:'';position:fixed;inset:0;z-index:90;background:rgba(4,14,9,.82);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}body.authgate{overflow:hidden}body.authgate>#authCard{position:fixed;z-index:91;left:50%;top:max(16px,14vh);transform:translateX(-50%);width:min(92vw,380px);max-height:calc(100vh - 32px);overflow:auto;margin:0;box-shadow:0 20px 60px rgba(0,0,0,.6)}body.authgate>#authCard h3{font-size:1.25em}</style>
 </head>
 <body>
 
@@ -74,7 +74,7 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
  <div class="acts">
   <div class="card" id="nameCard"><h3>你的昵称</h3><p>朋友在牌桌上看到的名字。</p><input id="inName" maxlength="10" placeholder="例如：阿明" autocomplete="nickname"></div>
   <div class="card authcard hide" id="authCard"><h3 id="authT">登录</h3>
-   <div id="authOut"><p>要登录才能开房间、加入房间，输赢会自动记录。</p>
+   <div id="authOut"><p class="gatetip">第一次来：输入想要的用户名和密码，按「注册」。<br>已经有帐号：直接按「登录」。</p><p class="nogatetip">要登录才能开房间、加入房间，输赢会自动记录。</p>
     <input id="inUser" maxlength="16" placeholder="用户名" autocomplete="username" autocapitalize="off" spellcheck="false">
     <input id="inPass" type="password" maxlength="64" placeholder="密码（至少 6 个字）" autocomplete="current-password">
     <div class="row"><button class="hot" id="btnLogin">登录</button><button class="alt" id="btnReg">注册</button></div><p class="autherr" id="authErr"></p></div>
@@ -85,7 +85,7 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
   <div class="card"><h3>单机练习</h3><p>你对三个电脑，熟悉规则和计台，不需要联网。</p><button id="btnSolo">开始练习</button></div>
  </div>
  <p class="net" id="homeMsg"></p>
- <p class="ver">版本 12-28-C（帐号登录与战绩） · <button class="linkbtn" id="btnReport">🛠 回报问题</button></p>
+ <p class="ver">版本 12-28-D（进站先登录） · <button class="linkbtn" id="btnReport">🛠 回报问题</button></p>
 </section>
 
 <style>
@@ -1021,7 +1021,7 @@ const specList=()=>{const st=cur();if(local||!st||!st.seats)return[];return Obje
 const LOBBY=['sit','stand','addAI','clear','start','next','restart','chat','roll','grab'];
 const CHAT=['快一点啦！','会不会打牌哦？','放枪！','又是你放枪！','运气也太好了吧！','我要胡了！','不要碰我的牌！','手气太差了！','哈哈哈哈！','再来一局！'];
 function toast(m){let t=$('toast');if(!t){t=document.createElement('div');t.id='toast';t.style.cssText='position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1b2a20;color:#fff;padding:10px 18px;border-radius:10px;z-index:9;font-size:15px;box-shadow:0 4px 18px rgba(0,0,0,.4)';document.body.appendChild(t)}t.textContent=m;t.hidden=false;clearTimeout(t._h);t._h=setTimeout(()=>t.hidden=true,2600)}
-function show(v){view=v;for(const k of['home','lobby','pick','game'])$(k).classList.toggle('hide',k!==v);$('rules').classList.toggle('hide',v!=='home');document.body.classList.remove('showrules');$('btnHome').hidden=v==='home';$('hdCode').textContent=v==='home'?'':local?'单机练习':'房间 '+code;if(v!=='game')$('ov').classList.add('hide')}
+function show(v){view=v;try{authGate()}catch(e){}for(const k of['home','lobby','pick','game'])$(k).classList.toggle('hide',k!==v);$('rules').classList.toggle('hide',v!=='home');document.body.classList.remove('showrules');$('btnHome').hidden=v==='home';$('hdCode').textContent=v==='home'?'':local?'单机练习':'房间 '+code;if(v!=='game')$('ov').classList.add('hide')}
 $('fan').innerHTML=['z1','m1','p5','z5','s1','f1','g2','z6','z7'].map(t=>tile(t)).join('');
 function seatName(st,s){const x=st.seats[s];if(!x)return'空位';const t='';if(x.uid===myId())return'你'+t;if(!x.uid)return'电脑'+'甲乙丙丁'[x.n!=null?x.n:s];return(names[x.uid]||'玩家')+(x.dc||online[x.uid]===false?'（离线）':t)}
 function fetchNames(st){}
@@ -1047,7 +1047,8 @@ async function tryRestore(c){try{const s=JSON.parse(localStorage.getItem('mj_sna
 const AU={on:false,me:null,tok:(()=>{try{return localStorage.getItem('mj_token')||''}catch(e){return ''}})(),pend:null,last:null};
 fetch('/api/config').then(r=>r.json()).then(c=>{AU.on=!!(c&&c.login);authUI()}).catch(()=>{});
 function authUI(){const on=AU.on;$('authCard').classList.toggle('hide',!on);$('nameCard').classList.toggle('hide',on);
- $('authOut').classList.toggle('hide',!!AU.me);$('authIn').classList.toggle('hide',!AU.me);$('authT').textContent=AU.me?'我的帐号':'登录';if(AU.me)$('authName').textContent=AU.me.name}
+ $('authOut').classList.toggle('hide',!!AU.me);$('authIn').classList.toggle('hide',!AU.me);$('authT').textContent=AU.me?'我的帐号':'登录';if(AU.me)$('authName').textContent=AU.me.name;authGate()}
+function authGate(){const c=$('authCard');if(!c)return;const g=!!(AU.on&&!AU.me&&!AU.tok&&view==='home');if(g&&c.parentNode!==document.body){if(!AU.ph)AU.ph=document.createComment('authCard');c.parentNode.insertBefore(AU.ph,c);document.body.appendChild(c);setTimeout(()=>{const u=$('inUser');if(u&&!c.contains(document.activeElement))try{u.focus({preventScroll:true})}catch(e){}},80)}else if(!g&&AU.ph&&AU.ph.parentNode&&c.parentNode===document.body)AU.ph.parentNode.insertBefore(c,AU.ph);document.body.classList.toggle('authgate',g);$('authT').textContent=g?'欢迎！请先登录或注册':(AU.me?'我的帐号':'登录')}
 function authFocus(){if(view!=='home'&&!local)return;const el=$('inUser');if(el&&!AU.me){el.scrollIntoView({block:'center',behavior:'smooth'});setTimeout(()=>el.focus(),300)}}
 function authClear(){AU.tok='';AU.me=null;try{localStorage.removeItem('mj_token')}catch(e){}authUI()}
 function relink(){try{if(ws){ws.onclose=null;ws.close()}}catch(e){}wsOK=false;connect()}
@@ -1320,7 +1321,7 @@ let micGateT=null,micGateUntil=0;
 function micGate(ms){if(!V.mic||!(ms>0))return;const until=Date.now()+ms;if(until>micGateUntil)micGateUntil=until}
 const SFXMS={shuffle:350,win:1700,dice:150,deal:250,tock:300,slam:350,draw:250};
 /* ===== 自动错误回报：出错、声音没播出、麦克风打不开、网络卡住时，把情况传回服务器（不含任何手牌） ===== */
-const DV='12-28-C';const SND={req:0,wa:0,el:0,elPlay:0,elOk:0,elFail:0,noEl:0,ctxOff:0};
+const DV='12-28-D';const SND={req:0,wa:0,el:0,elPlay:0,elOk:0,elFail:0,noEl:0,ctxOff:0};
 let DQ=[],dSeen={},dCnt=0,dTimer=null,dRoom=null;
 function devInfo(){const u=navigator.userAgent||'';const d=/iPad/.test(u)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)?'iPad':/iPhone/.test(u)?'iPhone':/Android/.test(u)?'安卓':/Mac/.test(u)?'Mac':/Windows/.test(u)?'Windows':/Linux/.test(u)?'Linux':'其他';
  const b=/MicroMessenger/.test(u)?'微信':/CriOS|Chrome/.test(u)?'Chrome':/FxiOS|Firefox/.test(u)?'Firefox':/Safari/.test(u)?'Safari':'其他';const os=(u.match(/OS (\d+[_.]\d+)/)||u.match(/Android (\d+(\.\d+)?)/)||[])[1]||'';
