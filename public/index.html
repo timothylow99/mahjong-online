@@ -85,7 +85,7 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
   <div class="card"><h3>单机练习</h3><p>你对三个电脑，熟悉规则和计台，不需要联网。</p><button id="btnSolo">开始练习</button></div>
  </div>
  <p class="net" id="homeMsg"></p>
- <p class="ver">版本 12-29-A（修正同帐号两台装置互抢） · <button class="linkbtn" id="btnReport">🛠 回报问题</button></p>
+ <p class="ver">版本 12-29-B（修语音嗒嗒声、同帐号互抢） · <button class="linkbtn" id="btnReport">🛠 回报问题</button></p>
 </section>
 
 <style>
@@ -1164,10 +1164,10 @@ async function vSignal(m){if(local||!vOK())return;const d=m.d;if(!d||d.tg!==myGe
  if(!P||P.g!==m.fg)return;
  if(d.k==='sdp'&&d.s&&d.s.type==='answer'&&typeof d.s.sdp==='string'){try{if(P.pc.signalingState==='have-local-offer'){await P.pc.setRemoteDescription({type:'answer',sdp:d.s.sdp});for(const c of P.q.splice(0))P.pc.addIceCandidate(c).catch(()=>{})}}catch(e){}return}
  if(d.k==='ice'&&d.c&&typeof d.c==='object'){if(P.pc.remoteDescription)P.pc.addIceCandidate(d.c).catch(()=>{});else if(P.q.length<60)P.q.push(d.c)}}
-function vOff(){rStop();V.mic=false;V.busy=false;if(V.stream){V.stream.getTracks().forEach(t=>t.stop());V.stream=null}V.me=null;voiceList=[];for(const k of[...V.pcs.keys()])vDrop(k);vUI()}
+function vOff(){rStop();for(const k of Object.keys(R.pb))pbDrop(k);V.mic=false;V.busy=false;if(V.stream){V.stream.getTracks().forEach(t=>t.stop());V.stream=null}V.me=null;voiceList=[];for(const k of[...V.pcs.keys()])vDrop(k);vUI()}
 
 /* ---------- 语音转发：点对点连不上的两个人，改由服务器转送声音（16kHz，只在说话时才送） ---------- */
-const RSR=16000,R={proc:null,src:null,sink:null,hang:0,play:{},rx:{}};
+const RSR=16000,R={proc:null,src:null,sink:null,hang:0,play:{},pb:{},rx:{}};
 const MU=new Float32Array(256);for(let i=0;i<256;i++){const u=~i&255,sg=u&128,e=(u>>4)&7,m=u&15;let x=((m<<3)+132)<<e;x-=132;MU[i]=(sg?-x:x)/32768}
 function muEnc(f){let x=Math.max(-1,Math.min(1,f))*32767|0;const sg=x<0?128:0;if(x<0)x=-x;x=Math.min(x+132,32635);let e=7;for(let m=0x4000;!(x&m)&&e>0;m>>=1)e--;const mm=(x>>(e+3))&15;return ~(sg|(e<<4)|mm)&255}
 function vNeedRelay(){return voiceList.filter(x=>x.v!==meV).filter(x=>{const P=V.pcs.get(x.v);return!P||P.pc.connectionState!=='connected'}).map(x=>x.v)}
@@ -1181,14 +1181,27 @@ function rStart(){if(R.proc||!V.stream)return;const c=ac();if(!c||!c.createScrip
   if(ws.bufferedAmount>8192)return;/* 上传塞车时宁可丢一小段声音，也不能拖慢出牌 */
   try{ws.send(out)}catch(_){}}}
 function rStop(){try{if(R.proc){R.proc.onaudioprocess=null;R.proc.disconnect()}if(R.src)R.src.disconnect();if(R.sink)R.sink.disconnect()}catch(e){}R.proc=R.src=R.sink=null}
+/* 转发语音的接收缓冲：网络慢、对方暂停送声音时，平顺淡出淡入，不会“嗒”一声（以前一断一接就是爆音，听起来像摇骰子） */
+function pbMake(){return{q:[],qi:0,qn:0,primed:false,g:0,last:0,raw:0,off:0,idle:0}}
+function pbPush(P,f,sr){P.q.push(f);P.qn+=f.length;const cap=sr*0.6;while(P.qn>cap&&P.q.length>1){const x=P.q.shift();P.qn-=x.length-P.qi;P.qi=0}}
+function pbPull(P,out,sr){const ramp=sr*0.008,pre=sr*0.08;let any=false;
+ for(let i=0;i<out.length;i++){if(!P.primed&&P.qn>=pre)P.primed=true;
+  if(P.primed&&P.qn>0){const a=P.q[0];if(P.qi===0)P.off=P.g>0?P.raw-a[0]:0;/* 两段之间接缝：从上一个音平滑接过去，不会跳一下 */
+   const v0=a[P.qi++];P.qn--;if(P.qi>=a.length){P.q.shift();P.qi=0}P.raw=v0;P.off*=0.985;const v=v0+P.off;P.g=Math.min(1,P.g+1/ramp);P.last=v;out[i]=v*P.g;any=true}
+  else{P.primed=false;P.g=Math.max(0,P.g-1/ramp);out[i]=P.last*P.g}}
+ return any||P.g>0}
+function pbNode(vid,c){let P=R.pb[vid];if(P&&P.proc)return P;P=R.pb[vid]=pbMake();
+ try{P.proc=c.createScriptProcessor(1024,1,1);const z=c.createBufferSource();z.buffer=c.createBuffer(1,128,c.sampleRate);z.loop=true;z.connect(P.proc);z.start();P.z=z;P.proc.connect(OUTV(c));
+  P.proc.onaudioprocess=e=>{const o=e.outputBuffer.getChannelData(0);if(pbPull(P,o,c.sampleRate))P.idle=0;else if((P.idle+=o.length)>c.sampleRate*4)pbDrop(vid)}}catch(e){P.proc=null}
+ return P}
+function pbDrop(vid){const P=R.pb[vid];if(!P)return;try{if(P.proc){P.proc.onaudioprocess=null;P.proc.disconnect()}if(P.z){P.z.stop();P.z.disconnect()}}catch(e){}delete R.pb[vid]}
 function rRecv(buf){const u=new Uint8Array(buf);if(u.length<16)return;let vid='';for(let k=0;k<6;k++)vid+=u[k].toString(16).padStart(2,'0');
- const P=V.pcs.get(vid);if(P&&P.pc.connectionState==='connected')return;const c=ac();if(!c)return;
+ const P0=V.pcs.get(vid);if(P0&&P0.pc.connectionState==='connected')return;const c=ac();if(!c)return;
  if(c.state!=='running'){if(!V.warned){V.warned=true;toast('点一下屏幕，才听得到别人的语音')}return}
- const pcm=u.subarray(6),sr=c.sampleRate,ratio=sr/RSR,n=Math.floor(pcm.length*ratio),abuf=c.createBuffer(1,n,sr),d=abuf.getChannelData(0);let pk=0;
+ const pcm=u.subarray(6),sr=c.sampleRate,ratio=sr/RSR,n=Math.floor(pcm.length*ratio),d=new Float32Array(n);let pk=0;
  for(let i=0;i<n;i++){const x=i/ratio,j=Math.floor(x),f=x-j,a=MU[pcm[j]],b=MU[pcm[Math.min(pcm.length-1,j+1)]];const y=a+(b-a)*f;d[i]=y;if(y>pk)pk=y;else if(-y>pk)pk=-y}
- const st=R.play[vid]||(R.play[vid]={t:0}),now=c.currentTime;if(st.t<now+0.02)st.t=now+0.12;if(st.t>now+0.7)return;
- const src=c.createBufferSource();src.buffer=abuf;src.connect(OUTV(c));src.start(st.t);st.t+=abuf.duration;if(pk>0.05)R.rx[vid]=Date.now();
- if(pk>0.02)micGate((st.t-c.currentTime)*1000+250)}
+ const P=pbNode(vid,c);if(!P.proc)return;pbPush(P,d,sr);if(pk>0.05)R.rx[vid]=Date.now();
+ if(pk>0.02)micGate(P.qn/sr*1000+300)}
 function vApply(){const t=vTrack();for(const P of V.pcs.values())if(P.sender)P.sender.replaceTrack(t).catch(()=>{})}
 function vUnlock(){if(actx&&actx.state!=='running')ac();if(actx&&actx.__el&&actx.__el.paused)actx.__el.play().catch(()=>{});for(const P of V.pcs.values())if(P.audio&&P.audio.paused&&P.audio.srcObject)P.audio.play().catch(()=>{})}
 async function vToggle(){if(local)return toast('单机练习没有语音');if(!vOK())return toast('这个浏览器不支持语音，请用 Chrome 或 Safari');if(V.busy)return;vUnlock();
@@ -1338,7 +1351,7 @@ let micGateT=null,micGateUntil=0;
 function micGate(ms){if(!V.mic||!(ms>0))return;const until=Date.now()+ms;if(until>micGateUntil)micGateUntil=until}
 const SFXMS={shuffle:350,win:1700,dice:150,deal:250,tock:300,slam:350,draw:250};
 /* ===== 自动错误回报：出错、声音没播出、麦克风打不开、网络卡住时，把情况传回服务器（不含任何手牌） ===== */
-const DV='12-29-A';const SND={req:0,wa:0,el:0,elPlay:0,elOk:0,elFail:0,noEl:0,ctxOff:0};
+const DV='12-29-B';const SND={req:0,wa:0,el:0,elPlay:0,elOk:0,elFail:0,noEl:0,ctxOff:0};
 let DQ=[],dSeen={},dCnt=0,dTimer=null,dRoom=null;
 function devInfo(){const u=navigator.userAgent||'';const d=/iPad/.test(u)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)?'iPad':/iPhone/.test(u)?'iPhone':/Android/.test(u)?'安卓':/Mac/.test(u)?'Mac':/Windows/.test(u)?'Windows':/Linux/.test(u)?'Linux':'其他';
  const b=/MicroMessenger/.test(u)?'微信':/CriOS|Chrome/.test(u)?'Chrome':/FxiOS|Firefox/.test(u)?'Firefox':/Safari/.test(u)?'Safari':'其他';const os=(u.match(/OS (\d+[_.]\d+)/)||u.match(/Android (\d+(\.\d+)?)/)||[])[1]||'';
