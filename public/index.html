@@ -85,7 +85,7 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
   <div class="card"><h3>单机练习</h3><p>你对三个电脑，熟悉规则和计台，不需要联网。</p><button id="btnSolo">开始练习</button></div>
  </div>
  <p class="net" id="homeMsg"></p>
- <p class="ver">版本 12-29-B（修语音嗒嗒声、同帐号互抢） · <button class="linkbtn" id="btnReport">🛠 回报问题</button></p>
+ <p class="ver">版本 12-29-C（加：四家首张一样重来） · <button class="linkbtn" id="btnReport">🛠 回报问题</button></p>
 </section>
 
 <style>
@@ -652,6 +652,7 @@ body.showrules #rules{display:block!important;position:fixed;inset:4%;z-index:9;
    <li>杠：明杠（含加杠）2 分、暗杠 4 分，每个人都向另外三家收，可以跟赢家对扣。</li>
    <li>花杠：同一种花四张齐（春夏秋冬或梅兰菊竹）= 花暗杠 4 分；不同种花但 1、2、3、4 都有 = 花明杠 2 分。8 张花算两个花暗杠。跟杠一样向另外三家收，结束时算，流局照算；胡牌时整套花的满台照算，花杠另外加。</li>
    <li>流局：只算杠。</li>
+   <li>四家打的第一张都一样（任何牌都算，只看第一张）：这局作废重来，不算输赢，同一个庄、同一局重新发牌。</li>
   </ul>
   <h3 style="margin:10px 0 4px">诈胡</h3>
   <ul>
@@ -823,7 +824,7 @@ function addFlower(st,s,t,log){const a=flowerKongs(st.flowers[s]);st.flowers[s].
  if(b.ak>a.ak)addLog(st,[s,'花杠（暗杠）']);else if(b.mk>a.mk)addLog(st,[s,'花杠（明杠）'])}
 function drawTile(st,s,back){let fl=false;for(;;){if(st.wall.length<=RESERVE)return null;const t=back?st.wall.pop():st.wall.shift();if(isBonus(t)){addFlower(st,s,t,true);back=true;fl=true;continue}st.hands[s].push(t);st.repDraw=fl;return t}}
 function startHand(st,now){const w=makeWall();
- Object.assign(st,{startRep:[[],[],[],[]],wall:w,hands:[[],[],[],[]],melds:[[],[],[],[]],flowers:[[],[],[],[]],discards:[[],[],[],[]],front:[[],[],[],[]],nd:[0,0,0,0],anyMeld:false,last:null,claims:null,result:null,phase:'play',kongDraw:false,log:[],ban:null});
+ Object.assign(st,{startRep:[[],[],[],[]],wall:w,hands:[[],[],[],[]],melds:[[],[],[],[]],flowers:[[],[],[],[]],discards:[[],[],[],[]],front:[[],[],[],[]],first:[null,null,null,null],nd:[0,0,0,0],anyMeld:false,last:null,claims:null,result:null,phase:'play',kongDraw:false,log:[],ban:null});
  for(let i=0;i<4;i++){const s=(st.dealer+i)%4;for(let k=0;k<(i?13:14);k++)st.hands[s].push(w.shift())}
  for(let i=0;i<4;i++){const s=(st.dealer+i)%4,h=st.hands[s];let b;while((b=h.findIndex(isBonus))>=0){addFlower(st,s,h.splice(b,1)[0],false);const r=drawTile(st,s,true);if(r)st.startRep[s].push(r)}}st.repDraw=false;
  const dh=st.hands[st.dealer];st.turn=st.dealer;st.stage='discard';st.drawn=dh[dh.length-1];st.ts=now+INTRO_MS;st.deadline=now+INTRO_MS+TURN_MS;st.handNo=(st.handNo||0)+1;
@@ -891,10 +892,11 @@ function settle(st){const r=st.result,R={},add=(c,f,t,v)=>{if(!v||f===t)return;R
  for(let s=0;s<4;s++){const k=kongPts(st,s);for(let o=0;o<4;o++)add('杠',o,s,k)}
  r.rows=R;r.pay=[0,1,2,3].map(s=>Object.values(R).reduce((a,v)=>a+v[s],0));st.scores=st.scores.map((v,i)=>v+r.pay[i]);st.phase='end';
  /* 历史记录：每局结束存一笔（整场的数据），重新开始时清空 */
- st.hist=st.hist||[];st.hist.push({n:st.handNo|0,w:st.wind|0,d:st.dealer,t:r.type,self:!!r.self,from:r.from==null?null:r.from,zs:r.type==='zha'?r.seat:null,
+ st.hist=st.hist||[];st.hist.push({n:(st.handNo|0)-(st.redos|0),w:st.wind|0,d:st.dealer,t:r.type,self:!!r.self,from:r.from==null?null:r.from,zs:r.type==='zha'?r.seat:null,
   win:r.type==='win'?r.winners.map(w=>({s:w.seat,tai:w.tai,raw:w.raw,price:w.price,items:(w.items||[]).map(x=>[x[0],x[1]]),tiles:(w.tiles||[]).slice(),melds:st.melds[w.seat].map(m=>(m.tiles||[]).slice()),fl:st.flowers[w.seat].slice()})):[],
   pay:r.pay.slice(),tot:st.scores.slice(),rows:JSON.parse(JSON.stringify(R))});if(st.hist.length>300)st.hist.shift()}
 function finishWin(st,list,self,from,now){st.result={type:'win',winners:list,self,from};settle(st);{const w=list[0].seat;if(st.seats&&st.seats[w]&&st.seats[w].ai&&!st.seats[w].uid)st.chat={s:w,i:self?8:3,id:((st.chat&&st.chat.id)||0)+1}}addLog(st,[list[0].seat,self?'自摸！':'胡牌！'])}
+function redoHand(st,tile){st.result={type:'redo',tile,rows:{},pay:[0,0,0,0]};st.claims=null;st.phase='end';addLog(st,[-1,'四家第一张都打 '+tname(tile)+'，这局重来'])}
 function exhaust(st){st.result={type:'draw'};settle(st);addLog(st,[-1,'流局'])}
 function zha(st,s,from){st.result={type:'zha',seat:s,from};st.hands[s]=sortT(st.hands[s]);settle(st);addLog(st,[s,'诈胡！'])}
 function ronWin(st,ws,tile,from,now){const list=ws.map((w,i)=>{const tiles=st.hands[w].concat(tile);if(i===0)st.hands[w]=tiles;return Object.assign({seat:w,tiles},scoreHand(st,w,tiles,false,tile))});finishWin(st,list,false,from,now)}
@@ -921,6 +923,7 @@ const claimTile=st=>st.stage==='rob'?st.claims.rob.tile:st.last.tile;
 function step(st,seat,a,now){if(st.phase!=='play'||seat<0||!a)return'x';
  if(st.stage==='discard'){if(seat!==st.turn)return'x';const h=st.hands[seat];
   if(a.type==='discard'){if(!h.includes(a.tile)||!canDiscard(st,seat,a.tile))return'x';st.ban=null;rm(h,a.tile);const fr=a.tile===YJ;(fr?st.front:st.discards)[seat].push(a.tile);st.nd[seat]++;st.last={seat,tile:a.tile,front:fr};st.kongDraw=false;st.repDraw=false;st.drawn=null;addLog(st,[seat,'打出 '+tname(a.tile)]);
+   if(st.first&&st.first[seat]==null){st.first[seat]=a.tile;if(st.first.every(x=>x===a.tile)){redoHand(st,a.tile);return null}}/* 四家打的第一张都一样：这局重来 */
    const opts={};for(let i=1;i<4;i++){const o=(seat+i)%4,r=claimOpts(st,o,a.tile,seat);if(r)opts[o]=r}
    if(Object.keys(opts).length){st.stage='claim';st.claims={opts,resp:{}};st.ts=now;st.deadline=now+CLAIM_MS}else nextTurn(st,now);return null}
   if(a.type==='win'){if(!canDeclareSelf(st,seat))return'x';if(!canWin(h,st.melds[seat].length)){zha(st,seat,null);return null}
@@ -955,7 +958,7 @@ function hostTick(st,now){if(st.phase==='pick')return pickTick(st,now);if(st.pha
  return false}
 /* ---------- 抓位子：每人掷骰子，点数大的先抽东南西北，抽到东的坐东做庄 ---------- */
 const PICK_MS=15000;const d6=()=>1+Math.floor(Math.random()*6);
-function startPick(st,now){Object.assign(st,{hist:[],phase:'pick',scores:[0,0,0,0],dealer:0,wind:0,moves:0,handNo:0,result:null,chat:null,wall:null,hands:null,claims:null});
+function startPick(st,now){Object.assign(st,{hist:[],phase:'pick',scores:[0,0,0,0],dealer:0,wind:0,moves:0,handNo:0,redos:0,redoPrev:null,result:null,chat:null,wall:null,hands:null,claims:null});
  st.pick={stage:'roll',rolls:[[],[],[],[]],dice:[null,null,null,null],need:[0,1,2,3],cur:[false,false,false,false],round:1,tie:[],order:null,tiles:null,taken:[null,null,null,null],turn:0,ts:now,deadline:now+PICK_MS}}
 function cmpRolls(a,b){for(let i=0;i<Math.max(a.length,b.length);i++){const x=a[i]|0,y=b[i]|0;if(x!==y)return y-x}return 0}
 function pickRoll(st,s,now){const p=st.pick;if(!p||p.stage!=='roll'||!p.need.includes(s)||p.cur[s])return false;
@@ -975,7 +978,7 @@ function pickTick(st,now){const p=st.pick,seats=st.seats;if(!p)return false;
  return false}
 function pickView(p){if(!p||p.stage==='done'||!p.tiles)return p;return Object.assign({},p,{tiles:p.tiles.map((t,k)=>p.taken[k]!==null?t:'?')})}
 function newGame(seats){return{phase:'lobby',seats,scores:[0,0,0,0],dealer:0,wind:0,moves:0,handNo:0,seqs:{},log:[]}}
-function nextHand(st,now){const r=st.result,stay=!r||r.type!=='win'||r.winners.length===3||r.winners.some(w=>w.seat===st.dealer);
+function nextHand(st,now){const r=st.result;if(r&&r.type==='redo'){st.redos=(st.redos||0)+1;st.redoPrev=r.tile}else st.redoPrev=null;const stay=!r||r.type!=='win'||r.winners.length===3||r.winners.some(w=>w.seat===st.dealer);
  if(!stay){st.dealer=(st.dealer+1)%4;st.moves=(st.moves||0)+1;if(st.moves%4===0)st.wind++}
  if(st.wind>=4){st.phase='over';return}startHand(st,now)}
 function lobbyStep(st,uid,isHost,a,now){const seats=st.seats,mine=seats.findIndex(x=>x&&x.uid===uid),i=a.seat;
@@ -1351,7 +1354,7 @@ let micGateT=null,micGateUntil=0;
 function micGate(ms){if(!V.mic||!(ms>0))return;const until=Date.now()+ms;if(until>micGateUntil)micGateUntil=until}
 const SFXMS={shuffle:350,win:1700,dice:150,deal:250,tock:300,slam:350,draw:250};
 /* ===== 自动错误回报：出错、声音没播出、麦克风打不开、网络卡住时，把情况传回服务器（不含任何手牌） ===== */
-const DV='12-29-B';const SND={req:0,wa:0,el:0,elPlay:0,elOk:0,elFail:0,noEl:0,ctxOff:0};
+const DV='12-29-C';const SND={req:0,wa:0,el:0,elPlay:0,elOk:0,elFail:0,noEl:0,ctxOff:0};
 let DQ=[],dSeen={},dCnt=0,dTimer=null,dRoom=null;
 function devInfo(){const u=navigator.userAgent||'';const d=/iPad/.test(u)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)?'iPad':/iPhone/.test(u)?'iPhone':/Android/.test(u)?'安卓':/Mac/.test(u)?'Mac':/Windows/.test(u)?'Windows':/Linux/.test(u)?'Linux':'其他';
  const b=/MicroMessenger/.test(u)?'微信':/CriOS|Chrome/.test(u)?'Chrome':/FxiOS|Firefox/.test(u)?'Firefox':/Safari/.test(u)?'Safari':'其他';const os=(u.match(/OS (\d+[_.]\d+)/)||u.match(/Android (\d+(\.\d+)?)/)||[])[1]||'';
@@ -1393,7 +1396,7 @@ function playIntro(){const g=$('game'),bd=g.querySelector('.board'),st=cur(),me0
  const d=document.createElement('div');d.className='intro';
  const nm=x=>esc(seatName(st,x)),WN='东南西北';
  const du=st.seats[st.dealer]&&(st.seats[st.dealer].uid||'ai'+st.dealer),chg=(st.handNo|0)>1&&lastDealer!=null&&lastDealer!==du,cont=(st.handNo|0)>1&&lastDealer!=null&&!chg;lastDealer=du;const wchg=(st.handNo|0)>1&&lastWind!=null&&lastWind!==st.wind;lastWind=st.wind;
- let h=`<div class="ibanner"><b>${wchg?'进入':''}${ZN[st.wind]||'东'}风圈 · 第 ${st.handNo|0} 局</b><em class="${chg?'chg':''}">${chg?'换庄了！':cont?'连庄 · ':''}${me0===st.dealer?'你做庄（东家）':nm(st.dealer)+' 做庄（东家）'}</em>${me0>=0&&me0!==st.dealer?`<span>你是 <strong>${WN[(me0-st.dealer+4)%4]}家</strong></span>`:''}</div><div class="itxt" id="itxt">洗牌</div><div class="hole"></div><div class="pile">`;
+ let h=`<div class="ibanner"><b>${wchg?'进入':''}${ZN[st.wind]||'东'}风圈 · 第 ${(st.handNo|0)-(st.redos|0)} 局</b><em class="${chg?'chg':''}">${st.redoPrev?'四家首张都打 '+tname(st.redoPrev)+'，重新发牌 · ':chg?'换庄了！':cont?'连庄 · ':''}${me0===st.dealer?'你做庄（东家）':nm(st.dealer)+' 做庄（东家）'}</em>${me0>=0&&me0!==st.dealer?`<span>你是 <strong>${WN[(me0-st.dealer+4)%4]}家</strong></span>`:''}</div><div class="itxt" id="itxt">洗牌</div><div class="hole"></div><div class="pile">`;
  for(let i=0;i<44;i++)h+=`<i style="--a:${(Math.random()*360).toFixed(0)}deg;--r:${(14+Math.random()*60).toFixed(0)}px;--d:${(Math.random()*.25).toFixed(2)}s"></i>`;
  const d1=1+Math.floor(Math.random()*6),d2=1+Math.floor(Math.random()*6),sum=d1+d2;
  h+=`</div><div class="dice">${die(d1)}${die(d2)}</div>`;d.innerHTML=h;g.appendChild(d);
@@ -1456,9 +1459,9 @@ function renderGame2(st){if(!HIST_REMOTE||local)renderHist();{const bd=document.
  {const sp=specList(),el=$('iSpec');if(el){el.hidden=!sp.length;el.textContent='👀 观战室 '+sp.length+'/2';el.title='观战室：'+sp.join('、')}}
  if(me>=0){let l=sortT(st.hands[me]),dr=null;if(st.phase==='play'&&st.stage==='discard'&&st.turn===me&&st.drawn&&l.includes(st.drawn)){dr=st.drawn;l.splice(l.lastIndexOf(dr),1)}
   const bn=st.phase==='play'&&st.stage==='discard'&&st.turn===me?banned(st,me).filter(t=>!canDiscard(st,me,t)):[];let used=false;const mk=t=>tile(t,(!used&&t===sel?(used=true,'sel'):'')+(bn.includes(t)?' ban':''));$('hand').innerHTML=(st.melds[me].length?`<span class="mm">${meldsHTML(st,me)}</span>`:'')+l.map(mk).join('')+(flPhase()&&dr?'<span class="gap"></span>'+tile(flAnim.list[flPhase().i],flPhase().out?'fout':flPhase().fresh?'drop flw':'flw'):dr?'<span class="gap"></span>'+tile(dr,'new'+(!used&&dr===sel?' sel':'')+(once('draw',st.handNo+':'+st.wall.length)?(canDeclareSelf(st,me)?(startSqueeze(),' squeeze'):(sfx('draw'),' drop')):(Date.now()<sqUntil?' squeeze':''))):'')}else{const h=st.hands[ms]||[];$('hand').innerHTML='<div class="spechand">'+(st.melds[ms].length?`<span class="mm">${meldsHTML(st,ms)}</span>`:'')+(end?sortT(h).map(t=>tile(t)).join(''):back.repeat(h.length))+'</div>'}
- $('iWind').textContent=`${ZN[st.wind]||'东'}风圈 · 第 ${st.handNo|0} 局`;$('iMeta').textContent=`余 ${Math.max(0,st.wall.length-RESERVE)} 张`;
+ $('iWind').textContent=`${ZN[st.wind]||'东'}风圈 · 第 ${(st.handNo|0)-(st.redos|0)} 局`;$('iMeta').textContent=`余 ${Math.max(0,st.wall.length-RESERVE)} 张`;
  const x=me>=0&&st.seats[me];
- if(st.phase==='end'&&st.result&&once('end',st.handNo+':'+st.result.type)){const pay=st.result.pay||[];for(let r=0;r<4;r++){const s2=(ms+r)%4,v=pay[s2]|0;if(!v)continue;const el=r===0?$('mybar'):$('a'+r);if(!el)continue;const d=document.createElement('span');d.className='delta '+(v>0?'up':'dn');d.textContent=(v>0?'+':'')+v;el.appendChild(d)}if(st.result.type==='win'){coins();sfx('win');speak(st.result.self?'自摸':'胡了')}else if(st.result.type==='zha'){sfx('zha');speak('诈胡')}else{sfx('liu');speak('流局')}}
+ if(st.phase==='end'&&st.result&&once('end',st.handNo+':'+st.result.type)){const pay=st.result.pay||[];for(let r=0;r<4;r++){const s2=(ms+r)%4,v=pay[s2]|0;if(!v)continue;const el=r===0?$('mybar'):$('a'+r);if(!el)continue;const d=document.createElement('span');d.className='delta '+(v>0?'up':'dn');d.textContent=(v>0?'+':'')+v;el.appendChild(d)}if(st.result.type==='win'){coins();sfx('win');speak(st.result.self?'自摸':'胡了')}else if(st.result.type==='zha'){sfx('zha');speak('诈胡')}else if(st.result.type==='redo'){sfx('liu');speak('重来')}else{sfx('liu');speak('流局')}}
  if(me>=0&&st.phase==='play'&&((st.stage==='discard'&&st.turn===me)||((st.stage==='claim'||st.stage==='rob')&&st.claims.opts[me]&&!st.claims.resp[me]))&&once('myt',st.handNo+':'+st.stage+':'+st.wall.length+':'+(st.discards.flat().length)))sfx('ding');
  if(!sndReady)setTimeout(()=>sndReady=true,400);
  hl(sel);showChat(st);renderBar(st);renderOv(st);updTimer()}
@@ -1489,7 +1492,8 @@ function renderOv(st){const ov=$('ov');const fin=st.phase==='over';if(!(st.phase
   h+=`<h2>整场结束</h2><p>东南西北四圈打完，最终积分：</p><table>${rk.map((s,i)=>`<tr><td>${i+1}. ${nm(s)}</td><td class="${st.scores[s]>0?'pos':st.scores[s]<0?'neg':''}">${st.scores[s]>0?'+':''}${st.scores[s]}</td></tr>`).join('')}</table>`;
   h+=`<div class="row">${own()?'<button class="hot" data-a="restart">再来一场</button>':'<span>等待房主开新的一场…</span>'}<button class="alt" data-a="peek2">看看牌桌</button><button class="alt" data-a="hist">历史记录</button></div>`;
   $('ovBox').innerHTML=h;ov.classList.remove('hide');return}
- if(r.type==='draw')h+='<h2>流局</h2><p>摸到只剩 14 张，没有人胡牌。只算杠，庄家连庄。</p>';
+ if(r.type==='redo')h+=`<h2>这局重来</h2><p>四家打的第一张都是 <b>${tname(r.tile)}</b>，按规矩这局作废、不算输赢，同一个庄重新发牌。</p><div class="tiles">${[0,1,2,3].map(()=>tile(r.tile)).join('')}</div>`;
+ else if(r.type==='draw')h+='<h2>流局</h2><p>摸到只剩 14 张，没有人胡牌。只算杠，庄家连庄。</p>';
  else if(r.type==='zha'){h+=`<h2>${nm(r.seat)} 诈胡！</h2><p>${r.from==null?'诈自摸，三家各收 32':'付 '+nm(r.from)+' 32，其余两家各 16'}。这局作废，重新洗牌，庄家不变。</p><div class="tiles">${sortT(st.hands[r.seat]).map(t=>tile(t)).join('')}</div>`}
  else{if(r.winners.length===3)h+='<h2>一炮三响！</h2>';
   for(const w of r.winners){let used=false;const p=w.price||price(w.tai);
@@ -1510,7 +1514,7 @@ function renderOv(st){const ov=$('ov');const fin=st.phase==='over';if(!(st.phase
  h+=`<div class="row">${own()?'<button class="hot" data-a="next">下一局</button>':'<span>等待房主开始下一局（30 秒后自动开始）…</span>'}<button class="alt" data-a="peek">看看牌桌</button><button class="alt" data-a="hist">历史记录</button></div>`;
  $('ovBox').innerHTML=h;ov.classList.remove('hide')}
 function updTimer(){const st=cur(),el=$('iTurn');if(!st||view!=='game')return;
- if(st.phase!=='play'){el.textContent=st.phase==='over'?'完':st.result&&st.result.type==='draw'?'流局':st.result&&st.result.type==='zha'?'诈胡':'胡';el.style.fontSize='';return}
+ if(st.phase!=='play'){el.textContent=st.phase==='over'?'完':st.result&&st.result.type==='draw'?'流局':st.result&&st.result.type==='redo'?'重来':st.result&&st.result.type==='zha'?'诈胡':'胡';el.style.fontSize='';return}
  const left=Math.max(0,Math.ceil((st.deadline-(local?Date.now():sNow()))/1000));el.textContent=left;{const me=mySeat();if(me>=0&&left<=5&&left>0&&((st.stage==='discard'&&st.turn===me)||((st.stage==='claim'||st.stage==='rob')&&st.claims.opts[me]&&!st.claims.resp[me]))&&once('tk',st.deadline+':'+left))sfx('tick')}el.title=st.stage==='claim'?'等待吃碰胡':st.stage==='rob'?'等待抢杠':'出牌'}
 
 /* ---------- 事件 ---------- */
