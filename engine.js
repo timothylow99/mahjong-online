@@ -32,7 +32,7 @@ function addFlower(st,s,t,log){const a=flowerKongs(st.flowers[s]);st.flowers[s].
  if(b.ak>a.ak)addLog(st,[s,'花杠（暗杠）']);else if(b.mk>a.mk)addLog(st,[s,'花杠（明杠）'])}
 function drawTile(st,s,back){let fl=false;for(;;){if(st.wall.length<=RESERVE)return null;const t=back?st.wall.pop():st.wall.shift();if(isBonus(t)){addFlower(st,s,t,true);back=true;fl=true;continue}st.hands[s].push(t);st.repDraw=fl;return t}}
 function startHand(st,now){const w=makeWall();
- Object.assign(st,{startRep:[[],[],[],[]],wall:w,hands:[[],[],[],[]],melds:[[],[],[],[]],flowers:[[],[],[],[]],discards:[[],[],[],[]],front:[[],[],[],[]],nd:[0,0,0,0],anyMeld:false,last:null,claims:null,result:null,phase:'play',kongDraw:false,log:[],ban:null});
+ Object.assign(st,{startRep:[[],[],[],[]],wall:w,hands:[[],[],[],[]],melds:[[],[],[],[]],flowers:[[],[],[],[]],discards:[[],[],[],[]],front:[[],[],[],[]],first:[null,null,null,null],nd:[0,0,0,0],anyMeld:false,last:null,claims:null,result:null,phase:'play',kongDraw:false,log:[],ban:null});
  for(let i=0;i<4;i++){const s=(st.dealer+i)%4;for(let k=0;k<(i?13:14);k++)st.hands[s].push(w.shift())}
  for(let i=0;i<4;i++){const s=(st.dealer+i)%4,h=st.hands[s];let b;while((b=h.findIndex(isBonus))>=0){addFlower(st,s,h.splice(b,1)[0],false);const r=drawTile(st,s,true);if(r)st.startRep[s].push(r)}}st.repDraw=false;
  const dh=st.hands[st.dealer];st.turn=st.dealer;st.stage='discard';st.drawn=dh[dh.length-1];st.ts=now+INTRO_MS;st.deadline=now+INTRO_MS+TURN_MS;st.handNo=(st.handNo||0)+1;
@@ -100,10 +100,11 @@ function settle(st){const r=st.result,R={},add=(c,f,t,v)=>{if(!v||f===t)return;R
  for(let s=0;s<4;s++){const k=kongPts(st,s);for(let o=0;o<4;o++)add('杠',o,s,k)}
  r.rows=R;r.pay=[0,1,2,3].map(s=>Object.values(R).reduce((a,v)=>a+v[s],0));st.scores=st.scores.map((v,i)=>v+r.pay[i]);st.phase='end';
  /* 历史记录：每局结束存一笔（整场的数据），重新开始时清空 */
- st.hist=st.hist||[];st.hist.push({n:st.handNo|0,w:st.wind|0,d:st.dealer,t:r.type,self:!!r.self,from:r.from==null?null:r.from,zs:r.type==='zha'?r.seat:null,
+ st.hist=st.hist||[];st.hist.push({n:(st.handNo|0)-(st.redos|0),w:st.wind|0,d:st.dealer,t:r.type,self:!!r.self,from:r.from==null?null:r.from,zs:r.type==='zha'?r.seat:null,
   win:r.type==='win'?r.winners.map(w=>({s:w.seat,tai:w.tai,raw:w.raw,price:w.price,items:(w.items||[]).map(x=>[x[0],x[1]]),tiles:(w.tiles||[]).slice(),melds:st.melds[w.seat].map(m=>(m.tiles||[]).slice()),fl:st.flowers[w.seat].slice()})):[],
   pay:r.pay.slice(),tot:st.scores.slice(),rows:JSON.parse(JSON.stringify(R))});if(st.hist.length>300)st.hist.shift()}
 function finishWin(st,list,self,from,now){st.result={type:'win',winners:list,self,from};settle(st);{const w=list[0].seat;if(st.seats&&st.seats[w]&&st.seats[w].ai&&!st.seats[w].uid)st.chat={s:w,i:self?8:3,id:((st.chat&&st.chat.id)||0)+1}}addLog(st,[list[0].seat,self?'自摸！':'胡牌！'])}
+function redoHand(st,tile){st.result={type:'redo',tile,rows:{},pay:[0,0,0,0]};st.claims=null;st.phase='end';addLog(st,[-1,'四家第一张都打 '+tname(tile)+'，这局重来'])}
 function exhaust(st){st.result={type:'draw'};settle(st);addLog(st,[-1,'流局'])}
 function zha(st,s,from){st.result={type:'zha',seat:s,from};st.hands[s]=sortT(st.hands[s]);settle(st);addLog(st,[s,'诈胡！'])}
 function ronWin(st,ws,tile,from,now){const list=ws.map((w,i)=>{const tiles=st.hands[w].concat(tile);if(i===0)st.hands[w]=tiles;return Object.assign({seat:w,tiles},scoreHand(st,w,tiles,false,tile))});finishWin(st,list,false,from,now)}
@@ -130,6 +131,7 @@ const claimTile=st=>st.stage==='rob'?st.claims.rob.tile:st.last.tile;
 function step(st,seat,a,now){if(st.phase!=='play'||seat<0||!a)return'x';
  if(st.stage==='discard'){if(seat!==st.turn)return'x';const h=st.hands[seat];
   if(a.type==='discard'){if(!h.includes(a.tile)||!canDiscard(st,seat,a.tile))return'x';st.ban=null;rm(h,a.tile);const fr=a.tile===YJ;(fr?st.front:st.discards)[seat].push(a.tile);st.nd[seat]++;st.last={seat,tile:a.tile,front:fr};st.kongDraw=false;st.repDraw=false;st.drawn=null;addLog(st,[seat,'打出 '+tname(a.tile)]);
+   if(st.first&&st.first[seat]==null){st.first[seat]=a.tile;if(st.first.every(x=>x===a.tile)){redoHand(st,a.tile);return null}}/* 四家打的第一张都一样：这局重来 */
    const opts={};for(let i=1;i<4;i++){const o=(seat+i)%4,r=claimOpts(st,o,a.tile,seat);if(r)opts[o]=r}
    if(Object.keys(opts).length){st.stage='claim';st.claims={opts,resp:{}};st.ts=now;st.deadline=now+CLAIM_MS}else nextTurn(st,now);return null}
   if(a.type==='win'){if(!canDeclareSelf(st,seat))return'x';if(!canWin(h,st.melds[seat].length)){zha(st,seat,null);return null}
@@ -164,7 +166,7 @@ function hostTick(st,now){if(st.phase==='pick')return pickTick(st,now);if(st.pha
  return false}
 /* ---------- 抓位子：每人掷骰子，点数大的先抽东南西北，抽到东的坐东做庄 ---------- */
 const PICK_MS=15000;const d6=()=>1+Math.floor(Math.random()*6);
-function startPick(st,now){Object.assign(st,{hist:[],phase:'pick',scores:[0,0,0,0],dealer:0,wind:0,moves:0,handNo:0,result:null,chat:null,wall:null,hands:null,claims:null});
+function startPick(st,now){Object.assign(st,{hist:[],phase:'pick',scores:[0,0,0,0],dealer:0,wind:0,moves:0,handNo:0,redos:0,redoPrev:null,result:null,chat:null,wall:null,hands:null,claims:null});
  st.pick={stage:'roll',rolls:[[],[],[],[]],dice:[null,null,null,null],need:[0,1,2,3],cur:[false,false,false,false],round:1,tie:[],order:null,tiles:null,taken:[null,null,null,null],turn:0,ts:now,deadline:now+PICK_MS}}
 function cmpRolls(a,b){for(let i=0;i<Math.max(a.length,b.length);i++){const x=a[i]|0,y=b[i]|0;if(x!==y)return y-x}return 0}
 function pickRoll(st,s,now){const p=st.pick;if(!p||p.stage!=='roll'||!p.need.includes(s)||p.cur[s])return false;
@@ -184,7 +186,7 @@ function pickTick(st,now){const p=st.pick,seats=st.seats;if(!p)return false;
  return false}
 function pickView(p){if(!p||p.stage==='done'||!p.tiles)return p;return Object.assign({},p,{tiles:p.tiles.map((t,k)=>p.taken[k]!==null?t:'?')})}
 function newGame(seats){return{phase:'lobby',seats,scores:[0,0,0,0],dealer:0,wind:0,moves:0,handNo:0,seqs:{},log:[]}}
-function nextHand(st,now){const r=st.result,stay=!r||r.type!=='win'||r.winners.length===3||r.winners.some(w=>w.seat===st.dealer);
+function nextHand(st,now){const r=st.result;if(r&&r.type==='redo'){st.redos=(st.redos||0)+1;st.redoPrev=r.tile}else st.redoPrev=null;const stay=!r||r.type!=='win'||r.winners.length===3||r.winners.some(w=>w.seat===st.dealer);
  if(!stay){st.dealer=(st.dealer+1)%4;st.moves=(st.moves||0)+1;if(st.moves%4===0)st.wind++}
  if(st.wind>=4){st.phase='over';return}startHand(st,now)}
 function lobbyStep(st,uid,isHost,a,now){const seats=st.seats,mine=seats.findIndex(x=>x&&x.uid===uid),i=a.seat;
