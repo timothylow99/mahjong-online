@@ -113,6 +113,16 @@ async function adminRoute(p,req,res,u){
   if(req.method==='POST'){const f=await formBody(req);if(!keyOK(f.get('key'))){res.writeHead(403,{'Content-Type':'text/plain; charset=utf-8'});return res.end('密码不对')}
     if(!DB){res.writeHead(503);return res.end('no db')}const uid=+f.get('uid'),k=encodeURIComponent(f.get('key'));let msg='';
     if(p==='/admin/reset'){const np=String(f.get('pw')||'');if(np.length<6||np.length>64)msg='新密码要 6–64 个字';else{await dq('update users set pw=$1 where id=$2',[await hashPw(np),uid]);await dropSessions(uid);msg='已重设密码，他要用新密码重新登录'}}
+    if(p==='/admin/rename'){const r=(await dq('select uname from users where id=$1',[uid])).rows[0];const nn=String(f.get('name')||'').normalize('NFC').trim();
+      if(!r)msg='找不到这个玩家';
+      else if(!UNAME_RE.test(nn))msg='新用户名不合格式：2–16 个字，只能用中文、英文、数字或底线';
+      else if(nn===r.uname)msg='新旧用户名一样，没有改';
+      else{try{await dq('update users set uname=$1,uname_l=$2 where id=$3',[nn,nn.toLowerCase(),uid]);
+          for(const c of sessCache.values())if(c.u&&c.u.id===uid)c.u.name=nn;
+          for(const ws of wss.clients)if(ws.user&&ws.user.id===uid){ws.user.name=nn;ws.name=nn;send(ws,{t:'me',user:ws.user});const room=ws.code&&rooms.get(ws.code),mm=room&&room.members.get(ws.pid);if(mm){mm.name=nn;broadcast(room)}}
+          for(const room of rooms.values()){const mm=room.members.get('u'+uid);if(mm&&mm.name!==nn){mm.name=nn;broadcast(room)}}
+          msg='已把「'+r.uname+'」改名为「'+nn+'」，他用新名字和原本的密码登录'}
+        catch(e){msg=e.code==='23505'?'「'+nn+'」已经有人用了，换一个':'改名失败：'+e.message}}}
     if(p==='/admin/delete'){const r=(await dq('select uname from users where id=$1',[uid])).rows[0];
       if(!r)msg='找不到这个玩家（可能已经删掉了）';
       else if(String(f.get('confirm')||'').trim()!==r.uname)msg='没有删除：确认栏要输入完全一样的用户名「'+r.uname+'」';
@@ -133,6 +143,7 @@ async function adminRoute(p,req,res,u){
    ${rows.map(r=>`<tr><td><a href="/admin/user?key=${k}&uid=${r.id}">${H(r.uname)}</a></td><td>${sc(r.total)}</td><td>${r.hands}</td><td class="muted">${TKL(r.created)}</td><td class="muted">${TKL(r.last_login)}</td><td>${r.disabled?'<span class="neg">已停用</span>':'正常'}</td>
    <td><form method="post" action="/admin/reset"><input type="hidden" name="key" value="${H(key)}"><input type="hidden" name="uid" value="${r.id}"><input type="text" name="pw" placeholder="新密码" minlength="6" maxlength="64" required> <button>重设密码</button></form>
    <form method="post" action="/admin/toggle" onsubmit="return confirm('确定吗？')"><input type="hidden" name="key" value="${H(key)}"><input type="hidden" name="uid" value="${r.id}"> <button>${r.disabled?'恢复':'停用'}</button></form>
+   <form method="post" action="/admin/rename" class="delf"><input type="hidden" name="key" value="${H(key)}"><input type="hidden" name="uid" value="${r.id}"><input type="text" name="name" placeholder="新用户名" maxlength="16" autocomplete="off" required> <button>改名</button></form>
    <form method="post" action="/admin/delete" class="delf"><input type="hidden" name="key" value="${H(key)}"><input type="hidden" name="uid" value="${r.id}"><input type="text" name="confirm" placeholder="打用户名确认" autocomplete="off" required> <button class="danger">永久删除</button></form></td></tr>`).join('')||'<tr><td>还没有人注册</td></tr>'}</table></main>`)}
 /* ===== 问题回报：手机自动传回来的错误/声音/网络记录，存最近 1000 条；/diag?key=密码 可以看 ===== */
 const DIAG=[],DIAG_KEY=process.env.DIAG_KEY||'',ipHits=new Map();
