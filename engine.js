@@ -56,7 +56,7 @@ function scoreHand(st,s,tiles,self,wt){const ms=st.melds[s],fl=st.flowers[s],sw=
  if(s!==st.dealer&&!st.nd[s]&&!st.anyMeld)return{items:[['地胡',4]],raw:4,tai:4};
  const common=[];const zh=fl.filter(x=>+x[1]===sw).length;if(zh)common.push(['正花 ×'+zh,zh]);
  if(fl.length>=7)common.push([fl.length+' 张花',4]);else for(const k of'fg')if([1,2,3,4].every(n=>fl.includes(k+n)))common.push([k==='f'?'花暗杠（梅兰菊竹一整套）':'花暗杠（春夏秋冬一整套）',1]);/* 家乡规矩：一整套花 = 花暗杠 1 台（7 张花才满台） */
- if(self&&st.kongDraw)common.push(['杠上开花',1]);else if(self&&st.repDraw)common.push(['补花自摸（杠上开花）',1]);
+ if(!self&&st.robWin)common.push(['抢杠胡',1]);if(self&&st.kongDraw)common.push(['杠上开花',1]);else if(self&&st.repDraw)common.push(['补花自摸（杠上开花）',1]);
  if(self&&st.wall.length<=RESERVE)common.push(['海底捞月',1]);
  const all=tiles.concat(...ms.map(m=>m.tiles));const su=new Set(all.filter(t=>t[0]!=='z').map(t=>t[0])),hz=all.some(t=>t[0]==='z');
  const flush=su.size===0?['字一色',4]:su.size===1?(hz?['混一色',1]:['清一色',3]):null;
@@ -126,7 +126,7 @@ function resolve(st,now){const{resp}=st.claims,L=st.last,order=[1,2,3].map(i=>(L
   {const t=L.tile,n=+t[1],su=t[0],seq=sortT(tl.concat(t)).map(x=>+x[1]),ban=[t];if(n===seq[0]&&n+3<=9)ban.push(su+(n+3));if(n===seq[2]&&n-3>=1)ban.push(su+(n-3));st.ban={seat:s,tiles:ban}}addLog(st,[s,'吃 '+tname(L.tile)]);st.turn=s;st.stage='discard';st.drawn=null;st.kongDraw=false;st.repDraw=false;st.ts=now;st.deadline=now+TURN_MS;return}
  nextTurn(st,now)}
 function resolveRob(st,now){const{resp,rob}=st.claims,ws=[1,2,3].map(i=>(rob.seat+i)%4).filter(s=>resp[s]&&resp[s].k==='win');st.claims=null;
- if(ws.length){rm(st.hands[rob.seat],rob.tile);return ronWin(st,ws.length===3?ws:[ws[0]],rob.tile,rob.seat,now)}doAddKong(st,rob.seat,rob.tile,now)}
+ if(ws.length){rm(st.hands[rob.seat],rob.tile);st.robWin=true;try{return ronWin(st,ws.length===3?ws:[ws[0]],rob.tile,rob.seat,now)}finally{st.robWin=false}}doAddKong(st,rob.seat,rob.tile,now)}
 const claimTile=st=>st.stage==='rob'?st.claims.rob.tile:st.last.tile;
 function step(st,seat,a,now){if(st.phase!=='play'||seat<0||!a)return'x';
  if(st.stage==='discard'){if(seat!==st.turn)return'x';const h=st.hands[seat];
