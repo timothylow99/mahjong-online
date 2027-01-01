@@ -32,7 +32,7 @@ function addFlower(st,s,t,log){const a=flowerKongs(st.flowers[s]);st.flowers[s].
  if(b.ak>a.ak)addLog(st,[s,'花杠（暗杠）']);else if(b.mk>a.mk)addLog(st,[s,'花杠（明杠）'])}
 function drawTile(st,s,back){let fl=false;for(;;){if(st.wall.length<=RESERVE)return null;const t=back?st.wall.pop():st.wall.shift();if(isBonus(t)){addFlower(st,s,t,true);back=true;fl=true;continue}st.hands[s].push(t);st.repDraw=fl;return t}}
 function startHand(st,now){const w=makeWall();
- Object.assign(st,{startRep:[[],[],[],[]],wall:w,hands:[[],[],[],[]],melds:[[],[],[],[]],flowers:[[],[],[],[]],discards:[[],[],[],[]],front:[[],[],[],[]],first:[null,null,null,null],nd:[0,0,0,0],anyMeld:false,last:null,claims:null,result:null,phase:'play',kongDraw:false,log:[],ban:null});
+ Object.assign(st,{pause:null,startRep:[[],[],[],[]],wall:w,hands:[[],[],[],[]],melds:[[],[],[],[]],flowers:[[],[],[],[]],discards:[[],[],[],[]],front:[[],[],[],[]],first:[null,null,null,null],nd:[0,0,0,0],anyMeld:false,last:null,claims:null,result:null,phase:'play',kongDraw:false,log:[],ban:null});
  for(let i=0;i<4;i++){const s=(st.dealer+i)%4;for(let k=0;k<(i?13:14);k++)st.hands[s].push(w.shift())}
  for(let i=0;i<4;i++){const s=(st.dealer+i)%4,h=st.hands[s];let b;while((b=h.findIndex(isBonus))>=0){addFlower(st,s,h.splice(b,1)[0],false);const r=drawTile(st,s,true);if(r)st.startRep[s].push(r)}}st.repDraw=false;
  const dh=st.hands[st.dealer];st.turn=st.dealer;st.stage='discard';st.drawn=dh[dh.length-1];st.ts=now+INTRO_MS;st.deadline=now+INTRO_MS+TURN_MS;st.handNo=(st.handNo||0)+1;
@@ -128,8 +128,15 @@ function resolve(st,now){const{resp}=st.claims,L=st.last,order=[1,2,3].map(i=>(L
 function resolveRob(st,now){const{resp,rob}=st.claims,ws=[1,2,3].map(i=>(rob.seat+i)%4).filter(s=>resp[s]&&resp[s].k==='win');st.claims=null;
  if(ws.length){rm(st.hands[rob.seat],rob.tile);st.robWin=true;try{return ronWin(st,ws.length===3?ws:[ws[0]],rob.tile,rob.seat,now)}finally{st.robWin=false}}doAddKong(st,rob.seat,rob.tile,now)}
 const claimTile=st=>st.stage==='rob'?st.claims.rob.tile:st.last.tile;
-function step(st,seat,a,now,auto){if(a&&a.type==='tg'){if(seat<0||seat>3||!st.seats||!st.seats[seat]||st.seats[seat].ai)return'x';st.tg=st.tg||[false,false,false,false];st.tg[seat]=!!a.on;addLog(st,[seat,a.on?'开启托管':'取消托管']);return null}
- if(st.phase!=='play'||seat<0||!a)return'x';if(!auto&&st.tg&&st.tg[seat]){st.tg[seat]=false;addLog(st,[seat,'自己出手，取消托管'])}
+function unpause(st,now,fresh){const P=st.pause;if(!P)return;st.pause=null;const dt=Math.max(0,now-P.at);if(fresh)st.deadline=now+TURN_MS;else st.deadline+=dt;st.ts+=dt}
+function step(st,seat,a,now,auto){if(!a)return'x';
+ if(a.type==='pause'||a.type==='resume'||a.type==='help'){if(st.phase!=='play'||seat<0||seat>3||!st.seats[seat]||st.seats[seat].ai)return'x';const P=st.pause;
+  if(a.type==='pause'){if(P)return'x';st.pause={why:'manual',by:seat,seat:-1,at:now};addLog(st,[seat,'按了暂停']);return null}
+  if(!P)return'x';
+  if(a.type==='resume'){unpause(st,now,P.why==='timeout');addLog(st,[seat,P.why==='timeout'?'按了继续（重新计时 30 秒）':'按了继续']);return null}
+  if(P.why!=='timeout'||P.seat<0||P.seat===seat)return'x';const w=P.seat;unpause(st,now,true);addLog(st,[w,'由电脑代打这一张']);return step(st,w,aiTurn(st,w),now,true)}
+ if(st.phase!=='play'||seat<0)return'x';
+ if(st.pause){if(st.pause.why==='timeout'&&st.pause.seat===seat&&!auto)unpause(st,now,true);else return'x'}
  if(st.stage==='discard'){if(seat!==st.turn)return'x';const h=st.hands[seat];
   if(a.type==='discard'){if(!h.includes(a.tile)||!canDiscard(st,seat,a.tile))return'x';st.ban=null;rm(h,a.tile);const fr=a.tile===YJ;(fr?st.front:st.discards)[seat].push(a.tile);st.nd[seat]++;st.last={seat,tile:a.tile,front:fr};st.kongDraw=false;st.repDraw=false;st.drawn=null;addLog(st,[seat,'打出 '+tname(a.tile)]);
    if(st.first&&st.first[seat]==null){st.first[seat]=a.tile;if(st.first.every(x=>x===a.tile)){redoHand(st,a.tile);return null}}/* 四家打的第一张都一样：这局重来 */
@@ -158,16 +165,16 @@ function aiTurn(st,s){const h=st.hands[s];if(canDeclareSelf(st,s)&&canWin(h,st.m
  let best=h.find(t=>canDiscard(st,s,t))||h[0],bv=1e9;for(const t of new Set(h)){if(!canDiscard(st,s,t))continue;const v=keepVal(h,t,st,s)+Math.random()*.2;if(v<bv){bv=v;best=t}}return{type:'discard',tile:best}}
 function aiClaim(st,s,o){const t=claimTile(st);if(o.win&&canWin(st.hands[s].concat(t),st.melds[s].length))return{type:'win'};if(st.stage==='rob')return{type:'pass'};
  if(o.kong)return{type:'kong'};if(o.pung&&(t[0]==='z'||t===YJ||Math.random()<.6))return{type:'pung'};if(o.chows&&Math.random()<.35)return{type:'chow',tiles:o.chows[0]};return{type:'pass'}}
-function hostTick(st,now){if(st.phase==='pick')return pickTick(st,now);if(st.phase!=='play')return false;const seats=st.seats,tg=st.tg||[],bot=k=>seats[k].ai||tg[k];
+function hostTick(st,now){if(st.phase==='pick')return pickTick(st,now);if(st.phase!=='play')return false;const seats=st.seats,bot=k=>seats[k].ai;if(st.pause)return false;
  if(st.stage==='claim'||st.stage==='rob'){for(const k of Object.keys(st.claims.opts)){if(!st.claims.resp[k]&&bot(k)&&now-st.ts>600){step(st,+k,aiClaim(st,+k,st.claims.opts[k]),now,true);return true}}
   if(now>st.deadline){for(const k of Object.keys(st.claims.opts))if(!st.claims.resp[k])st.claims.resp[k]={k:'pass'};(st.stage==='rob'?resolveRob:resolve)(st,now);return true}return false}
  const s=st.turn;if(bot(s)){if(now-st.ts>900){step(st,s,aiTurn(st,s),now,true);return true}return false}
  if(now>st.deadline-6000&&now<st.deadline&&st.taunt!==st.handNo+':'+st.nd.join()&&Math.random()<.5){st.taunt=st.handNo+':'+st.nd.join();const ais=[0,1,2,3].filter(x=>x!==s&&seats[x].ai&&!seats[x].uid);if(ais.length){st.chat={s:ais[Math.floor(Math.random()*ais.length)],i:Math.random()<.6?0:1,id:((st.chat&&st.chat.id)||0)+1};return true}}
- if(now>st.deadline){/* 超过出牌时间：自动托管，电脑接手帮他打 */st.tg=st.tg||[false,false,false,false];st.tg[s]=true;addLog(st,[s,'超时没出牌，自动托管']);step(st,s,aiTurn(st,s),now,true);return true}
+ if(now>st.deadline){/* 超过出牌时间：整局暂停，等他回来出牌或有人按继续 */st.pause={why:'timeout',seat:s,by:-1,at:now};addLog(st,[s,'30 秒没出牌，暂停']);return true}
  return false}
 /* ---------- 抓位子：每人掷骰子，点数大的先抽东南西北，抽到东的坐东做庄 ---------- */
 const PICK_MS=15000;const d6=()=>1+Math.floor(Math.random()*6);
-function startPick(st,now){Object.assign(st,{hist:[],phase:'pick',scores:[0,0,0,0],dealer:0,wind:0,moves:0,handNo:0,redos:0,redoPrev:null,tg:[false,false,false,false],result:null,chat:null,wall:null,hands:null,claims:null});
+function startPick(st,now){Object.assign(st,{hist:[],phase:'pick',scores:[0,0,0,0],dealer:0,wind:0,moves:0,handNo:0,redos:0,redoPrev:null,pause:null,result:null,chat:null,wall:null,hands:null,claims:null});
  st.pick={stage:'roll',rolls:[[],[],[],[]],dice:[null,null,null,null],need:[0,1,2,3],cur:[false,false,false,false],round:1,tie:[],order:null,tiles:null,taken:[null,null,null,null],turn:0,ts:now,deadline:now+PICK_MS}}
 function cmpRolls(a,b){for(let i=0;i<Math.max(a.length,b.length);i++){const x=a[i]|0,y=b[i]|0;if(x!==y)return y-x}return 0}
 function pickRoll(st,s,now){const p=st.pick;if(!p||p.stage!=='roll'||!p.need.includes(s)||p.cur[s])return false;
