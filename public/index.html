@@ -85,7 +85,7 @@ input{font:inherit;font-size:16px;min-height:44px;padding:0 14px;border-radius:1
   <div class="card"><h3>单机练习</h3><p>你对三个电脑，熟悉规则和计台，不需要联网。</p><button id="btnSolo">开始练习</button></div>
  </div>
  <p class="net" id="homeMsg"></p>
- <p class="ver">版本 1-1-A（超时暂停） · <button class="linkbtn" id="btnReport">🛠 回报问题</button></p>
+ <p class="ver">版本 1-1-C（观战名字、新版自动更新） · <button class="linkbtn" id="btnReport">🛠 回报问题</button></p>
 </section>
 
 <style>
@@ -542,7 +542,7 @@ button.hot{background:linear-gradient(#e2463a,#a8160f);border:1.5px solid #f0c46
 @media (orientation:landscape) and (max-height:520px){.heroav{display:none}}
 
 /* 观战 */
-#iSpec{align-self:center;background:linear-gradient(#4a2412e6,#1c0b04e6);border:1.5px solid #e8b04a;color:#ffe9b0;padding:4px 10px;border-radius:12px;font-size:13px;white-space:nowrap}
+#iSpec{align-self:center;background:linear-gradient(#4a2412e6,#1c0b04e6);border:1.5px solid #e8b04a;color:#ffe9b0;padding:4px 10px;border-radius:12px;font-size:13px;white-space:nowrap;max-width:min(46vw,300px);overflow:hidden;text-overflow:ellipsis}
 #iSpec[hidden]{display:none}
 .mybar .spectag{color:#ffe9b0;font-size:13px;margin-left:8px}
 .mybar .specsw{margin-left:8px;padding:0 10px;height:22px;min-height:0;min-width:0;line-height:20px;font-size:12px;align-self:center;border-radius:10px;background:linear-gradient(#e2463a,#a8160f);border:1.5px solid #f0c46a;color:#fff;cursor:pointer}
@@ -1028,11 +1028,11 @@ const mySeat=()=>{const st=cur();return st?st.seats.findIndex(x=>x&&x.uid===myId
 /* 观战：没座位的人从 specSeat 这一家的角度看（看不到任何人的手牌），可以换视角 */
 let specSeat=0;const vSeat=()=>{const m=mySeat();return m>=0?m:specSeat};
 const specVs=()=>{const st=cur();if(local||!st||!st.seats)return[];return Object.keys(names).filter(v=>online[v]&&!st.seats.some(x=>x&&x.uid===v))};
-const specList=()=>{const st=cur();if(local||!st||!st.seats)return[];return Object.keys(names).filter(v=>online[v]&&!st.seats.some(x=>x&&x.uid===v)).map(v=>names[v]||'玩家')};
+const SPW={key:null,vs:[]};const specList=()=>{const st=cur();if(local||!st||!st.seats)return[];return Object.keys(names).filter(v=>online[v]&&!st.seats.some(x=>x&&x.uid===v)).map(v=>names[v]||'玩家')};
 const LOBBY=['sit','stand','addAI','clear','start','next','restart','chat','roll','grab'];
 const CHAT=['快一点啦！','会不会打牌哦？','放枪！','又是你放枪！','运气也太好了吧！','我要胡了！','不要碰我的牌！','手气太差了！','哈哈哈哈！','再来一局！'];
 function toast(m){let t=$('toast');if(!t){t=document.createElement('div');t.id='toast';t.style.cssText='position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1b2a20;color:#fff;padding:10px 18px;border-radius:10px;z-index:9;font-size:15px;box-shadow:0 4px 18px rgba(0,0,0,.4)';document.body.appendChild(t)}t.textContent=m;t.hidden=false;clearTimeout(t._h);t._h=setTimeout(()=>t.hidden=true,2600)}
-function show(v){view=v;try{authGate()}catch(e){}for(const k of['home','lobby','pick','game'])$(k).classList.toggle('hide',k!==v);$('rules').classList.toggle('hide',v!=='home');document.body.classList.remove('showrules');$('btnHome').hidden=v==='home';$('hdCode').textContent=v==='home'?'':local?'单机练习':'房间 '+code;if(v!=='game')$('ov').classList.add('hide')}
+function show(v){view=v;if(NEWV)setTimeout(()=>verCheck(false),0);try{authGate()}catch(e){}for(const k of['home','lobby','pick','game'])$(k).classList.toggle('hide',k!==v);$('rules').classList.toggle('hide',v!=='home');document.body.classList.remove('showrules');$('btnHome').hidden=v==='home';$('hdCode').textContent=v==='home'?'':local?'单机练习':'房间 '+code;if(v!=='game')$('ov').classList.add('hide')}
 $('fan').innerHTML=['z1','m1','p5','z5','s1','f1','g2','z6','z7'].map(t=>tile(t)).join('');
 function seatName(st,s){const x=st.seats[s];if(!x)return'空位';const t='';if(x.uid===myId())return'你'+t;if(!x.uid)return'电脑'+'甲乙丙丁'[x.n!=null?x.n:s];return(names[x.uid]||'玩家')+(x.dc||online[x.uid]===false?'（离线）':t)}
 function fetchNames(st){}
@@ -1064,6 +1064,11 @@ function authFocus(){if(view!=='home'&&!local)return;const el=$('inUser');if(el&
 function authClear(){AU.tok='';AU.me=null;try{localStorage.removeItem('mj_token')}catch(e){}authUI()}
 function park(){parked=true;diag('net','同一个帐号在别处进了房间，这里暂停');try{if(ws){ws.onclose=null;ws.close()}}catch(e){}wsOK=false;$('net').textContent='已暂停';try{vOff()}catch(e){}$('parkDlg').classList.remove('hide')}
 function unpark(re){const was=parked;parked=false;$('parkDlg').classList.add('hide');if(re&&was){$('net').textContent='连线中…';lastJson=Date.now();connect()}}
+/* 服务器有新版本：在首页、大厅或一局打完时自动重新整理，打牌中不打断 */
+let NEWV=null;function verSafe(){if(view==='home'||view==='lobby')return true;const st=cur();return !!(st&&(st.phase==='end'||st.phase==='over'||st.phase==='lobby'))}
+function verCheck(first){if(!NEWV||local)return;let done='';try{done=sessionStorage.getItem('mj_rl')||''}catch(e){}if(done===NEWV)return;
+ if(verSafe()){try{sessionStorage.setItem('mj_rl',NEWV)}catch(e){}diag('ver','自动更新到 '+NEWV+'（原本 '+DV+'）');setTimeout(()=>location.reload(),300);return}
+ if(first)toast('游戏有新版本，这一局打完会自动更新')}
 function relink(){unpark(false);try{if(ws){ws.onclose=null;ws.close()}}catch(e){}wsOK=false;connect()}
 async function authDo(kind){const u=$('inUser').value.trim(),p=$('inPass').value;$('authErr').textContent='';
  if(!u||!p){$('authErr').textContent='请输入用户名和密码';return}
@@ -1113,7 +1118,7 @@ function connect(){lastJson=Date.now();const url=(location.protocol==='https:'?'
  ws.onclose=()=>{wsOK=false;if(parked)return;$('net').textContent='连线中断，重连中…';setTimeout(()=>{if(!parked)connect()},1500)};
  ws.binaryType='arraybuffer';
  ws.onmessage=ev=>{if(ev.data instanceof ArrayBuffer)return rRecv(ev.data);lastJson=Date.now();let m;try{m=JSON.parse(ev.data)}catch(e){return}
-  if(m.t==='hi'){skew=m.now-Date.now();if(!m.room&&code&&!local&&!wantJoin)tryRestore(code).then(()=>wsend({t:'join',code}))}
+  if(m.t==='hi'){skew=m.now-Date.now();if(m.v&&m.v!==DV){NEWV=m.v;if(!code||m.room||local)verCheck(true)}/* 服务器刚重启、房间还要接回来：先接回房间，之后 render 时再更新 */if(!m.room&&code&&!local&&!wantJoin)tryRestore(code).then(()=>wsend({t:'join',code}))}
  if(m.t==='me'){AU.me=m.user;myName=m.user.name;try{localStorage.setItem('mj_name',myName)}catch(e){}authUI();if(AU.pend){const c=AU.pend;AU.pend=null;setTimeout(()=>joinRoom(c),200)}return}
  if(m.t==='badtoken'){authClear();toast('登录已过期，请重新登录');return}
  if(m.t==='needlogin'){if(AU.last)AU.pend=AU.last;toast(m.m||'请先登录');authFocus();return}
@@ -1296,7 +1301,7 @@ function pzUI(st){const me=mySeat(),play=st.phase==='play',P=play&&st.pause,seat
  const bar=$('tgBar');bar.classList.toggle('hide',!P);if(!P)return;const who=P.seat>=0?seatName(st,P.seat):'';const by=P.by>=0?seatName(st,P.by):'';
  $('pzMsg').textContent=P.why==='timeout'?(P.seat===me?'⏸ 暂停中：轮到你出牌了，直接出牌就会继续':'⏸ 暂停中：'+who+' 超过 30 秒没出牌'):'⏸ '+(P.by===me?'你':by)+' 按了暂停';
  $('tgOff').hidden=!seated;$('pzHelp').hidden=!(seated&&P.why==='timeout'&&P.seat!==me)}
-function render(){const st=cur();if(!st)return;pzUI(st);if(st.handNo!==lastHand){lastHand=st.handNo;sel=null}
+function render(){const st=cur();if(!st)return;if(NEWV)verCheck(false);pzUI(st);if(st.handNo!==lastHand){lastHand=st.handNo;sel=null}
  if(st.phase==='lobby'){show('lobby');renderLobby(st)}else if(st.phase==='pick'){show('pick');renderPick(st)}else{show('game');renderGame(st)}fetchNames(st)}
 function renderLobby(st){$('lbCode').textContent=code;const ms=mySeat(),hid=local?myId():roomOwner,isHost=own();
  const lp=$('lbPw');if(local)lp.innerHTML='';else if(isHost){lp.innerHTML=roomPw?`<span class="pwlab">房间密码：<b>${esc(roomPw)}</b></span><button class="alt" data-pw="change">改密码</button><button class="alt" data-pw="clear">取消密码</button>`:`<span class="pwlab">没有密码，谁有房间号都能进</span><button class="alt" data-pw="change">设密码</button>`}
@@ -1366,7 +1371,7 @@ let micGateT=null,micGateUntil=0;
 function micGate(ms){if(!V.mic||!(ms>0))return;const until=Date.now()+ms;if(until>micGateUntil)micGateUntil=until}
 const SFXMS={shuffle:350,win:1700,dice:150,deal:250,tock:300,slam:350,draw:250};
 /* ===== 自动错误回报：出错、声音没播出、麦克风打不开、网络卡住时，把情况传回服务器（不含任何手牌） ===== */
-const DV='1-1-A';const SND={req:0,wa:0,el:0,elPlay:0,elOk:0,elFail:0,noEl:0,ctxOff:0};
+const DV='1-1-C';const SND={req:0,wa:0,el:0,elPlay:0,elOk:0,elFail:0,noEl:0,ctxOff:0};
 let DQ=[],dSeen={},dCnt=0,dTimer=null,dRoom=null;
 function devInfo(){const u=navigator.userAgent||'';const d=/iPad/.test(u)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)?'iPad':/iPhone/.test(u)?'iPhone':/Android/.test(u)?'安卓':/Mac/.test(u)?'Mac':/Windows/.test(u)?'Windows':/Linux/.test(u)?'Linux':'其他';
  const b=/MicroMessenger/.test(u)?'微信':/CriOS|Chrome/.test(u)?'Chrome':/FxiOS|Firefox/.test(u)?'Firefox':/Safari/.test(u)?'Safari':'其他';const os=(u.match(/OS (\d+[_.]\d+)/)||u.match(/Android (\d+(\.\d+)?)/)||[])[1]||'';
@@ -1468,7 +1473,8 @@ function renderGame2(st){if(!HIST_REMOTE||local)renderHist();{const bd=document.
    const av=$('a'+r),x=st.seats[s];av.innerHTML=avatar(s,x&&!x.uid)+`<div class="plate">${plate(st,s)}</div>`+sayFor(st,s);av.classList.toggle('turn',st.phase==='play'&&st.turn===s)}}
  qfBlock(st,ms);
  const mb=$('mybar');mb.innerHTML=me>=0?plate(st,me)+sayFor(st,me):plate(st,ms)+sayFor(st,ms)+'<span class="spectag">👀 观战中</span><button class="specsw" data-spec="1">换视角</button>';mb.classList.toggle('turn',st.phase==='play'&&st.turn===ms);
- {const sp=specList(),el=$('iSpec');if(el){el.hidden=!sp.length;el.textContent='👀 观战室 '+sp.length+'/2';el.title='观战室：'+sp.join('、')}}
+ {const vs=specVs(),sp=vs.map(v=>names[v]||'玩家'),el=$('iSpec');if(el){el.hidden=!sp.length;el.textContent='👀 观战：'+sp.map(n=>n+(vs[sp.indexOf(n)]===meV?'（你）':'')).join('、');el.title='观战室：'+sp.join('、')}
+  /* 有人进出观战室：提示一下 */const key=vs.slice().sort().join(',');if(SPW.key!==null&&SPW.key!==key&&st.phase==='play'){const was=SPW.vs;for(const v of vs)if(!was.includes(v)&&v!==meV)toast('👀 '+(names[v]||'玩家')+' 进了观战室');for(const v of was)if(!vs.includes(v)&&v!==meV&&names[v])toast('👀 '+names[v]+' 离开了观战室')}SPW.key=key;SPW.vs=vs}
  if(me>=0){let l=sortT(st.hands[me]),dr=null;if(st.phase==='play'&&st.stage==='discard'&&st.turn===me&&st.drawn&&l.includes(st.drawn)){dr=st.drawn;l.splice(l.lastIndexOf(dr),1)}
   const bn=st.phase==='play'&&st.stage==='discard'&&st.turn===me?banned(st,me).filter(t=>!canDiscard(st,me,t)):[];let used=false;const mk=t=>tile(t,(!used&&t===sel?(used=true,'sel'):'')+(bn.includes(t)?' ban':''));$('hand').innerHTML=(st.melds[me].length?`<span class="mm">${meldsHTML(st,me)}</span>`:'')+l.map(mk).join('')+(flPhase()&&dr?'<span class="gap"></span>'+tile(flAnim.list[flPhase().i],flPhase().out?'fout':flPhase().fresh?'drop flw':'flw'):dr?'<span class="gap"></span>'+tile(dr,'new'+(!used&&dr===sel?' sel':'')+(once('draw',st.handNo+':'+st.wall.length)?(canDeclareSelf(st,me)?(startSqueeze(),' squeeze'):(sfx('draw'),' drop')):(Date.now()<sqUntil?' squeeze':''))):'')}else{const h=st.hands[ms]||[];$('hand').innerHTML='<div class="spechand">'+(st.melds[ms].length?`<span class="mm">${meldsHTML(st,ms)}</span>`:'')+(end?sortT(h).map(t=>tile(t)).join(''):back.repeat(h.length))+'</div>'}
  $('iWind').textContent=`${ZN[st.wind]||'东'}风圈 · 第 ${(st.handNo|0)-(st.redos|0)} 局`;$('iMeta').textContent=`余 ${Math.max(0,st.wall.length-RESERVE)} 张`;
