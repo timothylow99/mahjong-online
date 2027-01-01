@@ -1,5 +1,6 @@
 /* 四人麻将联机服务器：房间、发牌、判定、计分、电脑玩家、计时全部在服务器上运行 */
 const http=require('http'),fs=require('fs'),path=require('path'),crypto=require('crypto'),zlib=require('zlib');
+let SITE_V='';try{SITE_V=(fs.readFileSync(path.join(__dirname,'public','index.html'),'utf8').match(/const DV='([^']+)'/)||[])[1]||''}catch(e){}/* 网页版本：旧网页连上来会知道要更新 */
 const {WebSocketServer}=require('ws');
 const E=require('./engine.js');
 const PORT=process.env.PORT||3000,PUB=path.join(__dirname,'public');
@@ -312,8 +313,8 @@ wss.on('connection',ws=>{
     if(m.t==='hello'){if(!ws.user&&(typeof m.pid!=='string'||!/^[A-Za-z0-9]{8,40}$/.test(m.pid)))return send(ws,{t:'err',m:'身份无效，请刷新页面'});
       if(DB&&!ws.user&&/^u\d+$/.test(m.pid))return send(ws,{t:'err',m:'身份无效，请刷新页面'});
       ws.pid=ws.user?'u'+ws.user.id:m.pid;ws.name=ws.user?ws.user.name:(clean(m.name)||'玩家');if(ws.user)send(ws,{t:'me',user:ws.user});
-      const code=pidRoom.get(ws.pid),room=code&&rooms.get(code);if(room&&!canWatch(room,ws.pid)){room.members.delete(ws.pid);pidRoom.delete(ws.pid);send(ws,{t:'hi',now,room:null});return send(ws,{t:'err',m:'观战室满了（最多 2 人观战）'})}
-      send(ws,{t:'hi',now,room:room?code:null});if(room)attach(room,ws);return}
+      const code=pidRoom.get(ws.pid),room=code&&rooms.get(code);if(room&&!canWatch(room,ws.pid)){room.members.delete(ws.pid);pidRoom.delete(ws.pid);send(ws,{t:'hi',now,room:null,v:SITE_V});return send(ws,{t:'err',m:'观战室满了（最多 2 人观战）'})}
+      send(ws,{t:'hi',now,room:room?code:null,v:SITE_V});if(room)attach(room,ws);return}
     if(!ws.pid)return;
     if(m.t==='name'){if(ws.user)return;ws.name=clean(m.name)||'玩家';const room=ws.code&&rooms.get(ws.code);if(room){const mm=room.members.get(ws.pid);if(mm)mm.name=ws.name;broadcast(room)}return}
     if(DB&&!ws.user&&(m.t==='create'||m.t==='join'))return send(ws,{t:'needlogin',m:'请先登录才能开房间或加入房间'});
