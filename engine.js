@@ -128,7 +128,8 @@ function resolve(st,now){const{resp}=st.claims,L=st.last,order=[1,2,3].map(i=>(L
 function resolveRob(st,now){const{resp,rob}=st.claims,ws=[1,2,3].map(i=>(rob.seat+i)%4).filter(s=>resp[s]&&resp[s].k==='win');st.claims=null;
  if(ws.length){rm(st.hands[rob.seat],rob.tile);st.robWin=true;try{return ronWin(st,ws.length===3?ws:[ws[0]],rob.tile,rob.seat,now)}finally{st.robWin=false}}doAddKong(st,rob.seat,rob.tile,now)}
 const claimTile=st=>st.stage==='rob'?st.claims.rob.tile:st.last.tile;
-function step(st,seat,a,now){if(st.phase!=='play'||seat<0||!a)return'x';
+function step(st,seat,a,now,auto){if(a&&a.type==='tg'){if(seat<0||seat>3||!st.seats||!st.seats[seat]||st.seats[seat].ai)return'x';st.tg=st.tg||[false,false,false,false];st.tg[seat]=!!a.on;addLog(st,[seat,a.on?'开启托管':'取消托管']);return null}
+ if(st.phase!=='play'||seat<0||!a)return'x';if(!auto&&st.tg&&st.tg[seat]){st.tg[seat]=false;addLog(st,[seat,'自己出手，取消托管'])}
  if(st.stage==='discard'){if(seat!==st.turn)return'x';const h=st.hands[seat];
   if(a.type==='discard'){if(!h.includes(a.tile)||!canDiscard(st,seat,a.tile))return'x';st.ban=null;rm(h,a.tile);const fr=a.tile===YJ;(fr?st.front:st.discards)[seat].push(a.tile);st.nd[seat]++;st.last={seat,tile:a.tile,front:fr};st.kongDraw=false;st.repDraw=false;st.drawn=null;addLog(st,[seat,'打出 '+tname(a.tile)]);
    if(st.first&&st.first[seat]==null){st.first[seat]=a.tile;if(st.first.every(x=>x===a.tile)){redoHand(st,a.tile);return null}}/* 四家打的第一张都一样：这局重来 */
@@ -157,16 +158,16 @@ function aiTurn(st,s){const h=st.hands[s];if(canDeclareSelf(st,s)&&canWin(h,st.m
  let best=h.find(t=>canDiscard(st,s,t))||h[0],bv=1e9;for(const t of new Set(h)){if(!canDiscard(st,s,t))continue;const v=keepVal(h,t,st,s)+Math.random()*.2;if(v<bv){bv=v;best=t}}return{type:'discard',tile:best}}
 function aiClaim(st,s,o){const t=claimTile(st);if(o.win&&canWin(st.hands[s].concat(t),st.melds[s].length))return{type:'win'};if(st.stage==='rob')return{type:'pass'};
  if(o.kong)return{type:'kong'};if(o.pung&&(t[0]==='z'||t===YJ||Math.random()<.6))return{type:'pung'};if(o.chows&&Math.random()<.35)return{type:'chow',tiles:o.chows[0]};return{type:'pass'}}
-function hostTick(st,now){if(st.phase==='pick')return pickTick(st,now);if(st.phase!=='play')return false;const seats=st.seats;
- if(st.stage==='claim'||st.stage==='rob'){for(const k of Object.keys(st.claims.opts)){if(!st.claims.resp[k]&&seats[k].ai&&now-st.ts>600){step(st,+k,aiClaim(st,+k,st.claims.opts[k]),now);return true}}
+function hostTick(st,now){if(st.phase==='pick')return pickTick(st,now);if(st.phase!=='play')return false;const seats=st.seats,tg=st.tg||[],bot=k=>seats[k].ai||tg[k];
+ if(st.stage==='claim'||st.stage==='rob'){for(const k of Object.keys(st.claims.opts)){if(!st.claims.resp[k]&&bot(k)&&now-st.ts>600){step(st,+k,aiClaim(st,+k,st.claims.opts[k]),now,true);return true}}
   if(now>st.deadline){for(const k of Object.keys(st.claims.opts))if(!st.claims.resp[k])st.claims.resp[k]={k:'pass'};(st.stage==='rob'?resolveRob:resolve)(st,now);return true}return false}
- const s=st.turn;if(seats[s].ai){if(now-st.ts>900){step(st,s,aiTurn(st,s),now);return true}return false}
+ const s=st.turn;if(bot(s)){if(now-st.ts>900){step(st,s,aiTurn(st,s),now,true);return true}return false}
  if(now>st.deadline-6000&&now<st.deadline&&st.taunt!==st.handNo+':'+st.nd.join()&&Math.random()<.5){st.taunt=st.handNo+':'+st.nd.join();const ais=[0,1,2,3].filter(x=>x!==s&&seats[x].ai&&!seats[x].uid);if(ais.length){st.chat={s:ais[Math.floor(Math.random()*ais.length)],i:Math.random()<.6?0:1,id:((st.chat&&st.chat.id)||0)+1};return true}}
- if(now>st.deadline){const h=st.hands[s],ok=sortT(h).filter(t=>canDiscard(st,s,t));step(st,s,{type:'discard',tile:st.drawn&&h.includes(st.drawn)&&canDiscard(st,s,st.drawn)?st.drawn:ok[ok.length-1]},now);return true}
+ if(now>st.deadline){/* 超过出牌时间：自动托管，电脑接手帮他打 */st.tg=st.tg||[false,false,false,false];st.tg[s]=true;addLog(st,[s,'超时没出牌，自动托管']);step(st,s,aiTurn(st,s),now,true);return true}
  return false}
 /* ---------- 抓位子：每人掷骰子，点数大的先抽东南西北，抽到东的坐东做庄 ---------- */
 const PICK_MS=15000;const d6=()=>1+Math.floor(Math.random()*6);
-function startPick(st,now){Object.assign(st,{hist:[],phase:'pick',scores:[0,0,0,0],dealer:0,wind:0,moves:0,handNo:0,redos:0,redoPrev:null,result:null,chat:null,wall:null,hands:null,claims:null});
+function startPick(st,now){Object.assign(st,{hist:[],phase:'pick',scores:[0,0,0,0],dealer:0,wind:0,moves:0,handNo:0,redos:0,redoPrev:null,tg:[false,false,false,false],result:null,chat:null,wall:null,hands:null,claims:null});
  st.pick={stage:'roll',rolls:[[],[],[],[]],dice:[null,null,null,null],need:[0,1,2,3],cur:[false,false,false,false],round:1,tie:[],order:null,tiles:null,taken:[null,null,null,null],turn:0,ts:now,deadline:now+PICK_MS}}
 function cmpRolls(a,b){for(let i=0;i<Math.max(a.length,b.length);i++){const x=a[i]|0,y=b[i]|0;if(x!==y)return y-x}return 0}
 function pickRoll(st,s,now){const p=st.pick;if(!p||p.stage!=='roll'||!p.need.includes(s)||p.cur[s])return false;
